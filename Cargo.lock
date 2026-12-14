@@ -2414,6 +2414,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "myth_face_oracle"
+version = "0.4.0"
+dependencies = [
+ "half",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "myth_gaussian"
 version = "0.4.0"
 dependencies = [

@@ -29,3 +29,4 @@ examples/assets/bistro/SOURCE_*.txt -text -whitespace
 
 # Blendshape V2 reference artifact: SHA-256-pinned bytes, preserved verbatim.
 tests/fixtures/blendshape-v2-bridge/** -text -whitespace
+tests/fixtures/blendshape-v2-oracle/*.f32 -text
