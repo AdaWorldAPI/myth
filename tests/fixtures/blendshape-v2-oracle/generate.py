@@ -11,10 +11,13 @@ and writes little-endian f32 arrays next to this script:
 Requires the pinned packages in ../blendshape-v2-bridge/requirements.txt.
 Run:  python -I tests/fixtures/blendshape-v2-oracle/generate.py
 """
+
 import hashlib
 import sys
 
-sys.dont_write_bytecode = True  # never write __pycache__ into the immutable artifact directory
+sys.dont_write_bytecode = (
+    True  # never write __pycache__ into the immutable artifact directory
+)
 from pathlib import Path
 
 import numpy as np
@@ -22,15 +25,17 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 BRIDGE = HERE.parent / "blendshape-v2-bridge"
 sys.path.insert(0, str(BRIDGE))
-import check  # noqa: E402  (supplied artifact, unmodified)
-import predict  # noqa: E402
+import check  # supplied artifact, unmodified
+import predict
 
 raw = (BRIDGE / "face_blendshapes.tflite").read_bytes()
 assert hashlib.sha256(raw).hexdigest() == check.SOURCE_SHA
 lite = check.reference(raw)
 sample = np.array(predict.INPUT["input"], np.float32).reshape(146, 2)
 rng = np.random.default_rng(2026)  # identical to check.py
-probes = [sample] + [(sample + rng.normal(0, 3.0, sample.shape)).astype(np.float32) for _ in range(64)]
+probes = [sample] + [
+    (sample + rng.normal(0, 3.0, sample.shape)).astype(np.float32) for _ in range(64)
+]
 probes.extend(check.closed_eye_inputs())
 weights = predict.read_weights(BRIDGE / "face_blendshapes_fp16.safetensors")
 out = {
