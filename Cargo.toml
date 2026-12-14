@@ -20,6 +20,7 @@ members = [
     "crates/myth_terrain",
     "crates/myth_render",
     "crates/myth_app",
+    "crates/myth_face_oracle",
     "demo_apps/showcase",
     "demo_apps/studies",
     "demo_apps/gltf_viewer",
@@ -417,6 +418,12 @@ advanced_noise = ["myth_render/advanced_noise", "myth_app/advanced_noise"]
 
 [profile.release.package.myth_assets]
 codegen-units = 1
+
+# The Blendshape V2 oracle runs 67 full forward passes per test; unoptimised
+# scalar loops make that minutes instead of seconds. Numerics are unchanged:
+# Rust does not reassociate or fuse float operations at any opt-level.
+[profile.dev.package.myth_face_oracle]
+opt-level = 3
 
 [lints]
 workspace = true
