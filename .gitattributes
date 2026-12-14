@@ -26,3 +26,6 @@ crates/myth_assets/tests/fixtures/spz_v4_producer_pair/** -text
 
 # Preserve upstream source notices byte for byte, including their whitespace.
 examples/assets/bistro/SOURCE_*.txt -text -whitespace
+
+# Blendshape V2 reference artifact: SHA-256-pinned bytes, preserved verbatim.
+tests/fixtures/blendshape-v2-bridge/** -text -whitespace

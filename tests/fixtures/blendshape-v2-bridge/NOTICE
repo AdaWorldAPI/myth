@@ -1,0 +1,72 @@
+MediaPipe Blendshape V2 by Google LLC. Licensed under Apache-2.0.
+The bundled face_blendshapes.tflite file is unmodified. Derived files in
+Safetensors format have different tensor names, reshaped filters and
+losslessly widened parameters. The original graph with parameter slots
+zeroed is stored in compressed metadata in these derived files.
+See README.md for source links and conversion details.
+
+The reference input and expected results are from MediaPipe test data,
+as packed by face_detection_tflite. The original project notice follows
+for attribution. Only face_blendshapes.tflite and the values in the test
+fixture are included from that project. The other models listed are not bundled.
+
+face_detection_tflite
+Copyright 2026 Hugo Cornellier
+
+The Dart source code of this package is licensed under the Apache License,
+Version 2.0. See LICENSE.
+
+The model files this package uses are not part of the pub.dev package. They are
+published as assets of the models-v2 release
+(https://github.com/hugocornellier/face_detection_tflite/releases/tag/models-v2)
+and, except intel0095_float32.tflite, mirrored at
+https://huggingface.co/hugocornellier/face_detection_tflite-models
+(commit bab8d9181edf24432bf2dd121f557d6f8289a1ef). Apps that bundle or
+download them must keep the notices below.
+
+--------------------------------------------------------------------------------
+GOOGLE MEDIAPIPE MODELS (Apache License, Version 2.0)
+--------------------------------------------------------------------------------
+
+The following files were created by Google LLC as part of MediaPipe
+(https://github.com/google-ai-edge/mediapipe) and are redistributed unmodified
+under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). Where a file was taken out of a
+MediaPipe .task bundle (a zip archive), the member was extracted as stored, so
+its bytes are exactly Google's. Some files carry a different file name than
+upstream; their contents are unchanged.
+
+    face_detection_front.tflite
+        from https://storage.googleapis.com/mediapipe-assets/face_detection_short_range.tflite
+    face_detection_short_range.tflite
+        from https://storage.googleapis.com/mediapipe-assets/face_detection_short_range.tflite
+    face_detection_back.tflite
+        from https://github.com/google-ai-edge/mediapipe/blob/b133b0f200/mediapipe/models/face_detection_back.tflite
+    face_detection_full_range.tflite
+        from https://storage.googleapis.com/mediapipe-assets/modules/face_detection/face_detection_full_range.tflite
+    face_detection_full_range_sparse.tflite
+        from https://storage.googleapis.com/mediapipe-assets/modules/face_detection/face_detection_full_range_sparse.tflite
+    face_landmark.tflite
+        from https://storage.googleapis.com/mediapipe-assets/models/face_landmark.tflite
+    iris_landmark.tflite
+        from https://storage.googleapis.com/mediapipe-assets/iris_landmark.tflite
+    face_blendshapes.tflite
+        member face_blendshapes.tflite of
+        https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+    selfie_segmenter.tflite
+        from https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite
+    selfie_segmenter_landscape.tflite
+        from https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/1/selfie_segmenter_landscape.tflite
+    selfie_multiclass.tflite
+        from https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite
+
+Google's model cards for these models are linked from README.md and archived
+in doc/model_cards/. The MediaPipe source repository carries no NOTICE file of
+its own.
+
+--------------------------------------------------------------------------------
+The closed-eye numerical sample derives from the project's regression
+fixture for Pexels photo 19999458. Only landmark coordinates are included.
+The two Dart data fixtures have been converted to JSON, and the eye contour
+indices are used by the independent Python test. Numeric test assets from
+face_detection_tflite are credited to Hugo Cornellier and MediaPipe.
