@@ -41,6 +41,10 @@ mod taa_depth_bench_tests;
 #[path = "material_coverage_tests.rs"]
 mod material_coverage_tests;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "downlevel_shader_tests.rs"]
+mod downlevel_shader_tests;
+
 #[cfg(all(test, feature = "terrain", not(target_arch = "wasm32")))]
 #[path = "terrain_shader_tests.rs"]
 mod terrain_shader_tests;
@@ -272,6 +276,42 @@ pub struct ShaderManager {
     module_cache: FxHashMap<u128, CachedShader>,
     /// User-registered custom shader templates (name → WGSL source).
     custom_templates: FxHashMap<String, RegisteredShaderTemplate>,
+    /// Downlevel (WebGL2) tier: every shader is generated with
+    /// [`DOWNLEVEL_SHADER_DEFINE`] and without GPU-deformation defines.
+    downlevel: bool,
+}
+
+/// Template define selecting the downlevel (WebGL2) shader variant.
+///
+/// Set on every shader compiled by a downlevel [`ShaderManager`]. Shared
+/// modules use it to declare light lists as uniform arrays and to compile out
+/// point-light cube shadows, rect-area LTC lighting, PCSS gathers and the
+/// clustered light lookup.
+pub const DOWNLEVEL_SHADER_DEFINE: &str = "MYTH_DOWNLEVEL";
+
+/// Defines stripped on the downlevel tier: GPU skinning and morph targets
+/// read vertex storage buffers, which WebGL2 lacks. Skinned/morphed meshes
+/// draw their rest geometry there.
+const DOWNLEVEL_STRIPPED_DEFINES: [&str; 6] = [
+    "HAS_SKINNING",
+    "SUPPORT_SKINNING",
+    "HAS_MORPH_TARGETS",
+    "HAS_MORPH_NORMALS",
+    "HAS_MORPH_TANGENTS",
+    "USE_CLUSTERED_SHADING",
+];
+
+/// Returns the downlevel variant of `options`.
+#[must_use]
+pub(crate) fn downlevel_shader_options(
+    options: &ShaderCompilationOptions,
+) -> ShaderCompilationOptions {
+    let mut options = options.clone();
+    for define in DOWNLEVEL_STRIPPED_DEFINES {
+        options.defines_mut().remove(define);
+    }
+    options.add_define(DOWNLEVEL_SHADER_DEFINE, "1");
+    options
 }
 
 struct CachedShader {
@@ -356,7 +396,26 @@ impl ShaderManager {
         Self {
             module_cache: FxHashMap::default(),
             custom_templates: FxHashMap::default(),
+            downlevel: false,
         }
+    }
+
+    /// Creates a shader manager for the given tier. A downlevel manager
+    /// generates every shader as the downlevel variant
+    /// ([`DOWNLEVEL_SHADER_DEFINE`]).
+    #[must_use]
+    pub fn new_for_tier(downlevel: bool) -> Self {
+        Self {
+            downlevel,
+            ..Self::new()
+        }
+    }
+
+    /// Whether this manager generates downlevel (WebGL2) shader variants.
+    #[inline]
+    #[must_use]
+    pub const fn is_downlevel(&self) -> bool {
+        self.downlevel
     }
 
     /// Registers a custom full shader template source under the given name.
@@ -461,6 +520,13 @@ impl ShaderManager {
         options: &ShaderCompilationOptions,
         inspect_screen_group: bool,
     ) -> (&CachedShader, u128) {
+        let downlevel_options;
+        let options = if self.downlevel {
+            downlevel_options = downlevel_shader_options(options);
+            &downlevel_options
+        } else {
+            options
+        };
         let final_wgsl = match source {
             ShaderSource::File(path) => {
                 if let Some(custom_src) = self.custom_templates.get(path) {

@@ -19,7 +19,10 @@ pub mod readback;
 pub mod view;
 
 pub use binding::{Bindings, GlobalBindGroupCache, PreparedBindGroupId};
-pub use context::{GpuDrivenCapabilities, GpuDrivenTier, WgpuContext};
+pub use context::{
+    DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS, DOWNLEVEL_MAX_LOCAL_LIGHTS, GpuDrivenCapabilities,
+    GpuDrivenTier, RenderTier, RenderTierCapabilities, WgpuContext,
+};
 pub use frame_readback::{
     FrameReadback, FrameReadbackColorSpace, FrameReadbackError, FrameReadbackPixelFormat,
     FrameReadbackRequestId,

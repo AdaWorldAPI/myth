@@ -6,14 +6,24 @@
 // One 64 KiB uniform table preserves sampled-texture and storage-buffer
 // budgets on portable WebGPU devices. Each texel interleaves the original
 // matrix RGBA16F (xy words) and amplitude RGBA16F (zw words), without refitting.
+$$ if MYTH_DOWNLEVEL is not defined
 struct LtcTable { entries: array<vec4<u32>, 4096> };
 @group(3) @binding(15) var<uniform> u_ltc_table: LtcTable;
+$$ endif
 
 struct LtcTableSample {
     matrix: vec4<f32>,
     amplitude: vec2<f32>,
 };
 
+$$ if MYTH_DOWNLEVEL is defined
+// Downlevel (WebGL2): the 64 KiB table exceeds the 16 KiB uniform limit and
+// is not bound. Rect-area lights are skipped before reaching this function;
+// the identity/zero sample only keeps the shared BSDF modules compiling.
+fn ltc_table_texel(coordinate: vec2<u32>) -> LtcTableSample {
+    return LtcTableSample(vec4<f32>(1.0, 0.0, 0.0, 1.0), vec2<f32>(0.0));
+}
+$$ else
 fn ltc_table_texel(coordinate: vec2<u32>) -> LtcTableSample {
     let packed = u_ltc_table.entries[coordinate.y * 64u + coordinate.x];
     return LtcTableSample(
@@ -21,6 +31,7 @@ fn ltc_table_texel(coordinate: vec2<u32>) -> LtcTableSample {
         unpack2x16float(packed.z),
     );
 }
+$$ endif
 
 struct LtcCoefficients {
     inverse_transform: mat3x3<f32>,

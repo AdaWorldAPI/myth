@@ -200,7 +200,12 @@ impl ClusteredLightingFeature {
         let effective_max_lights =
             (effective_light_indices / u64::from(total_clusters)).max(1) as u32;
 
-        if effective_max_lights < self.config.max_lights_per_cluster {
+        // A device without storage buffers (downlevel/WebGL2 tier) never runs
+        // clustered lighting; its zero limit must not be reported as a
+        // capacity reduction.
+        if max_storage_buffer_binding_size > 0
+            && effective_max_lights < self.config.max_lights_per_cluster
+        {
             log::warn!(
                 "Clustered lighting compact light-index capacity reduced from an average of {} to {} lights per cluster by maxStorageBufferBindingSize; extremely dense scenes may still overflow the global index list",
                 self.config.max_lights_per_cluster,

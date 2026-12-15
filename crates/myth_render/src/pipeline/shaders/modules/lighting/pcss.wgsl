@@ -4,7 +4,11 @@
 // Uses existing depth textures with a non-filtering sampler for raw gathers.
 // WebGPU forbids using the filtering screen sampler with a depth texture,
 // even though textureGather itself does not interpolate depth values.
+// Downlevel (WebGL2 / GLSL ES 3.00) has no textureGather and cannot fetch raw
+// texels from a comparison-sampled depth texture, so PCSS falls back to PCF.
+$$ if MYTH_DOWNLEVEL is not defined
 @group(3) @binding(16) var s_shadow_map_raw: sampler;
+$$ endif
 
 fn pcss_finite(value: f32) -> bool {
     return abs(value) <= 3.402823e38;
@@ -100,6 +104,9 @@ fn sample_filtered_shadow(
 ) -> f32 {
     let matrix = light.shadow_matrices[cascade];
     let layer = light.shadow_layer_index + i32(cascade);
+    $$ if MYTH_DOWNLEVEL is defined
+    return sample_shadow(matrix, layer, position, light.shadow_bias, normal);
+    $$ else
     let projection = light.shadow_projection[cascade];
     if (!pcss_enabled(light, projection)) {
         return sample_shadow(matrix, layer, position, light.shadow_bias, normal);
@@ -180,8 +187,10 @@ fn sample_filtered_shadow(
         }
     }
     return visibility / f32(filter_samples);
+    $$ endif
 }
 
+$$ if MYTH_DOWNLEVEL is not defined
 // Intersect the sampled ray with the receiver's tangent plane. Reconstructing
 // each ray's own face depth avoids both cube seams and wide-kernel self-shadow.
 fn shadow_cube_receiver_distance(
@@ -275,3 +284,4 @@ fn sample_filtered_point_shadow(light: Struct_lights, position: vec3<f32>, norma
     }
     return visibility / f32(filter_samples);
 }
+$$ endif

@@ -67,6 +67,7 @@ fn sample_shadow(shadow_matrix: mat4x4<f32>, shadow_layer_index: i32, world_posi
     return shadow_sum / 17.0;
 }
 
+$$ if MYTH_DOWNLEVEL is not defined
 /// Fixed 17-tap PCF for point and area center-cube shadow maps.
 fn sample_point_shadow(
     light_position: vec3<f32>,
@@ -119,6 +120,7 @@ fn sample_point_shadow(
     }
     return visibility / 17.0;
 }
+$$ endif
 
 {$ include 'modules/lighting/pcss' $}
 

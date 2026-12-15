@@ -180,7 +180,11 @@ impl ResourceManager {
         // its dynamic slot and the model buffer can no longer grow this frame.
         self.model_allocator.assert_frozen();
 
-        let has_morph_targets = geometry.has_morph_targets();
+        // Downlevel (WebGL2): no vertex storage, so deformation inputs are
+        // never bound and the object uses the rigid Group 2 interface.
+        let downlevel = self.is_downlevel();
+        let skeleton = skeleton.filter(|_| !downlevel);
+        let has_morph_targets = !downlevel && geometry.has_morph_targets();
         if has_morph_targets {
             self.ensure_buffer(morph?);
         }
@@ -204,7 +208,7 @@ impl ResourceManager {
         geometry: &Geometry,
         extracted_morph_buffers: Option<&[Option<BufferRef>; 3]>,
     ) -> u64 {
-        let has_morph_targets = geometry.has_morph_targets();
+        let has_morph_targets = !self.is_downlevel() && geometry.has_morph_targets();
         let is_rigid = skeleton.is_none() && !has_morph_targets;
         let rigid_l0_key = if is_rigid {
             if let Some(bind_group_id) = self
@@ -285,8 +289,8 @@ impl ResourceManager {
                 morph.expect("morph geometry requires a prepared view pose"),
                 ShaderStages::VERTEX,
             );
+            define_geometry_bindings(geometry, &mut builder, extracted_morph_buffers);
         }
-        define_geometry_bindings(geometry, &mut builder, extracted_morph_buffers);
         debug_assert!(
             !is_rigid || (builder.bindings.len() == 1 && builder.bindings[0].name == "model"),
             "rigid Object Group 2 must remain the canonical model-only interface"
@@ -688,10 +692,13 @@ impl ResourceManager {
                 &self.system_textures.depth_d2array,
                 self.system_textures.depth_d2array.id(),
             )),
-            (wgpu::TextureSampleType::Depth, wgpu::TextureViewDimension::CubeArray) => Some((
-                &self.system_textures.depth_cube_array,
-                self.system_textures.depth_cube_array.id(),
-            )),
+            // Absent on the downlevel tier (no cube-array textures): such a
+            // binding fails closed before BindGroup creation.
+            (wgpu::TextureSampleType::Depth, wgpu::TextureViewDimension::CubeArray) => self
+                .system_textures
+                .depth_cube_array
+                .as_ref()
+                .map(|view| (&**view, view.id())),
             _ => None,
         }
     }
@@ -757,10 +764,16 @@ impl ResourceManager {
             GlobalStateBufferSlot::Environment,
             wgpu::BufferUsages::UNIFORM,
         )?;
+        // The downlevel tier binds directional lights as a uniform array.
+        let directional_lights_usage = if self.is_downlevel() {
+            wgpu::BufferUsages::UNIFORM
+        } else {
+            wgpu::BufferUsages::STORAGE
+        };
         let directional_lights_physical_id = self.resolve_materialized_global_buffer(
             directional_lights,
             GlobalStateBufferSlot::DirectionalLights,
-            wgpu::BufferUsages::STORAGE,
+            directional_lights_usage,
         )?;
 
         let pmrem_id =
@@ -908,15 +921,21 @@ impl ResourceManager {
         let camera_ref = camera.buffer_ref();
         let environment_ref = environment.buffer_ref();
         let directional_lights_ref = directional_lights.buffer_ref();
+        let downlevel = self.is_downlevel();
         define_materialized_global_bindings(
             &mut builder,
             &camera_ref,
             &environment_ref,
             &directional_lights_ref,
+            downlevel,
         );
         let layout_entries = builder.generate_layout_entries();
         let (layout, layout_id) = self.get_or_create_layout(&layout_entries);
-        let binding_wgsl = SharedBindingWgsl::from(builder.generate_wgsl(0));
+        let mut wgsl = builder.generate_wgsl(0);
+        if downlevel {
+            wgsl = downlevel_global_wgsl(&wgsl);
+        }
+        let binding_wgsl = SharedBindingWgsl::from(wgsl);
         let binding_interface_id = self
             .bind_groups
             .intern_binding_interface(layout_id, binding_wgsl.as_arc());
@@ -977,6 +996,43 @@ fn global_resource_ids(
     ids
 }
 
+/// WGSL type of the downlevel Group 0 directional-light uniform array.
+const DOWNLEVEL_DIRECTIONAL_LIGHTS_WGSL_TYPE: &str = "array<Struct_lights, 8>";
+const _: () = assert!(crate::core::context::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS == 8);
+
+/// Byte size of the downlevel directional-light uniform array.
+#[must_use]
+pub(crate) fn downlevel_directional_light_uniform_size() -> u64 {
+    (crate::core::context::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS
+        * std::mem::size_of::<myth_resources::uniforms::GpuLightStorage>()) as u64
+}
+
+/// Group 0 WGSL exactly as a downlevel [`ResourceManager`] generates it.
+/// Used by shader-variant tests that do not own a device.
+#[cfg(test)]
+pub(crate) fn downlevel_global_binding_wgsl() -> String {
+    let usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+    let camera = BufferRef::new(256, usage, None);
+    let environment = BufferRef::new(256, usage, None);
+    let lights = BufferRef::new(
+        downlevel_directional_light_uniform_size() as usize,
+        usage,
+        None,
+    );
+    let mut builder = ResourceBuilder::new();
+    define_materialized_global_bindings(&mut builder, &camera, &environment, &lights, true);
+    downlevel_global_wgsl(&builder.generate_wgsl(0))
+}
+
+/// The generic builder names uniforms `u_<name>`. Shared lighting modules
+/// index `st_directional_lights[i]` on both tiers, so the downlevel uniform
+/// array keeps the storage-buffer variable name.
+fn downlevel_global_wgsl(wgsl: &str) -> String {
+    const GENERATED: &str = "var<uniform> u_directional_lights:";
+    debug_assert_eq!(wgsl.matches(GENERATED).count(), 1);
+    wgsl.replacen(GENERATED, "var<uniform> st_directional_lights:", 1)
+}
+
 /// Define the process-static Group 0 interface without opening any CPU data or
 /// resolving any physical resource. Buffer identities are carried only so the
 /// existing ResourceBuilder can remain the single source of layout/WGSL truth.
@@ -985,9 +1041,15 @@ fn define_materialized_global_bindings(
     camera: &BufferRef,
     environment: &BufferRef,
     directional_lights: &BufferRef,
+    downlevel: bool,
 ) {
-    let visibility =
-        wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE;
+    // The downlevel tier has no compute stage; WebGL2 rejects layouts that
+    // name it.
+    let visibility = if downlevel {
+        wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT
+    } else {
+        wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE
+    };
     builder.add_uniform_buffer(
         "render_state",
         camera,
@@ -1010,14 +1072,28 @@ fn define_materialized_global_bindings(
             EnvironmentUniforms::wgsl_struct_def,
         )),
     );
-    builder.add_storage_buffer(
-        "directional_lights",
-        directional_lights,
-        None,
-        true,
-        visibility,
-        Some(WgslStructName::Name("Struct_lights".to_string())),
-    );
+    if downlevel {
+        builder.add_uniform_buffer(
+            "directional_lights",
+            directional_lights,
+            None,
+            visibility,
+            false,
+            wgpu::BufferSize::new(downlevel_directional_light_uniform_size()),
+            Some(WgslStructName::Name(
+                DOWNLEVEL_DIRECTIONAL_LIGHTS_WGSL_TYPE.into(),
+            )),
+        );
+    } else {
+        builder.add_storage_buffer(
+            "directional_lights",
+            directional_lights,
+            None,
+            true,
+            visibility,
+            Some(WgslStructName::Name("Struct_lights".to_string())),
+        );
+    }
     builder.add_texture(
         "pmrem_map",
         None::<TextureSource>,

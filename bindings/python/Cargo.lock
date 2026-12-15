@@ -3691,6 +3691,7 @@ dependencies = [
  "wgpu-core-deps-apple",
  "wgpu-core-deps-emscripten",
  "wgpu-core-deps-linux-android-bsd",
+ "wgpu-core-deps-wasm",
  "wgpu-core-deps-windows",
  "wgpu-hal",
  "wgpu-naga-bridge",
@@ -3716,6 +3717,14 @@ dependencies = [
 
 [[package]]
 name = "wgpu-core-deps-linux-android-bsd"
+version = "31.0.0"
+source = "git+https://github.com/AdaWorldAPI/wgpu?branch=trunk#6fe0b5740456bc87127bd3ba3ef7a987e52bccde"
+dependencies = [
+ "wgpu-hal",
+]
+
+[[package]]
+name = "wgpu-core-deps-wasm"
 version = "31.0.0"
 source = "git+https://github.com/AdaWorldAPI/wgpu?branch=trunk#6fe0b5740456bc87127bd3ba3ef7a987e52bccde"
 dependencies = [

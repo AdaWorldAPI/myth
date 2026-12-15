@@ -486,7 +486,12 @@ impl GpuImage {
             format: spec.format,
             usage: spec.usage,
             view_formats: &[],
-            texture_binding_view_dimension: None,
+            // Devices without ARBITRARY_BINDING_VIEW_DIMENSIONS (WebGL2) fix
+            // the binding dimension at creation (a six-layer cube would
+            // otherwise default to D2Array). wgpu-core ignores this field
+            // when the flag is present (Vulkan / Metal / DX12), and the
+            // browser WebGPU backend does not forward it.
+            texture_binding_view_dimension: Some(spec.view_dimension),
         });
 
         #[cfg(feature = "rdg_bench_support")]

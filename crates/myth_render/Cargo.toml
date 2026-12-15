@@ -52,10 +52,14 @@ pollster = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 rust-embed = { workspace = true, features = ["debug-embed"] }
-wgpu = { workspace = true, features = ["webgpu", "fragile-send-sync-non-atomic-wasm"] }
-web-sys = { workspace = true, features = ["Location", "Navigator", "UrlSearchParams", "Window"] }
+# `webgl` lets wgpu fall back to WebGL2 (the downlevel render tier) when
+# WebGPU is unavailable or `RendererInitConfig::backends` selects GL.
+wgpu = { workspace = true, features = ["webgpu", "webgl", "fragile-send-sync-non-atomic-wasm"] }
+web-sys = { workspace = true, features = ["Location", "Navigator", "OffscreenCanvas", "UrlSearchParams", "Window"] }
 
 [dev-dependencies]
+# Downlevel shader tests translate the WebGL2 variant to GLSL ES 3.00.
+naga = { workspace = true, features = ["glsl-out"] }
 pollster = { workspace = true }
 rust-embed = { workspace = true, features = ["debug-embed"] }
 
@@ -65,6 +69,9 @@ tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = { workspace = true }
+# WebGL2 readback tests yield to the browser between `Device::poll` calls.
+js-sys = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
 
 [features]
 frame_timeline = ["myth_core/frame_timeline", "myth_scene/frame_timeline"]

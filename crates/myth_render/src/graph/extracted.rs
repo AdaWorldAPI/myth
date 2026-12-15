@@ -524,7 +524,84 @@ pub struct ExtractedScene {
 
     local_light_upload_cache: Vec<GpuLightStorage>,
     directional_light_upload_cache: Vec<GpuLightStorage>,
+
+    /// Downlevel (WebGL2) tier: light buffers are fixed-size uniform arrays,
+    /// cube shadows and clustered lighting are skipped, and IBL is replaced
+    /// by an ambient approximation.
+    downlevel_tier: bool,
+    /// One bit per [`DownlevelSkip`] already reported with `log::warn!`.
+    /// Shared by every view state of one renderer so each kind is reported
+    /// once per renderer.
+    downlevel_reports: Arc<AtomicU32>,
 }
+
+/// Work skipped on the downlevel (WebGL2) render tier. Each kind is reported
+/// once per renderer with `log::warn!` the first time it is skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum DownlevelSkip {
+    /// Point / rect-area light cube shadows (no cube-array textures).
+    PointLightShadows = 1 << 0,
+    /// Clustered forward lighting (compute).
+    ClusteredLighting = 1 << 1,
+    /// Local lights beyond [`crate::core::DOWNLEVEL_MAX_LOCAL_LIGHTS`].
+    LocalLightCap = 1 << 2,
+    /// Directional lights beyond
+    /// [`crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS`].
+    DirectionalLightCap = 1 << 3,
+    /// Rect-area lights (64 KiB LTC uniform).
+    RectAreaLights = 1 << 4,
+    /// Image-based lighting / environment maps / procedural atmosphere
+    /// (compute); replaced by an ambient approximation.
+    ImageBasedLighting = 1 << 5,
+    /// GPU skinning (vertex storage buffers); the rest pose is drawn.
+    GpuSkinning = 1 << 6,
+    /// GPU morph targets (vertex storage buffers); the base mesh is drawn.
+    GpuMorphTargets = 1 << 7,
+    /// World markers and editor helpers (vertex storage buffers).
+    StorageHelpers = 1 << 8,
+}
+
+impl DownlevelSkip {
+    const fn message(self) -> &'static str {
+        match self {
+            Self::PointLightShadows => {
+                "point-light and rect-area-light shadows are not supported on the downlevel (WebGL2) tier (no cube-array textures); these lights render unshadowed"
+            }
+            Self::ClusteredLighting => {
+                "clustered lighting requires compute shaders and is unavailable on the downlevel (WebGL2) tier; using the forward light loop"
+            }
+            Self::LocalLightCap => {
+                "more local lights than the downlevel (WebGL2) uniform cap; the farthest lights are dropped"
+            }
+            Self::DirectionalLightCap => {
+                "more directional lights than the downlevel (WebGL2) uniform cap; extra lights are dropped"
+            }
+            Self::RectAreaLights => {
+                "rect-area lights need the 64 KiB LTC table and are not rendered on the downlevel (WebGL2) tier"
+            }
+            Self::ImageBasedLighting => {
+                "image-based lighting (environment maps / procedural atmosphere) needs compute shaders and is unavailable on the downlevel (WebGL2) tier; using an ambient approximation"
+            }
+            Self::GpuSkinning => {
+                "GPU skinning needs vertex storage buffers and is unavailable on the downlevel (WebGL2) tier; skinned meshes draw their rest pose (Renderer::supports_gpu_skinning() == false)"
+            }
+            Self::GpuMorphTargets => {
+                "GPU morph targets need vertex storage buffers and are unavailable on the downlevel (WebGL2) tier; morphed meshes draw their base geometry (Renderer::supports_gpu_morph_targets() == false)"
+            }
+            Self::StorageHelpers => {
+                "world markers and editor helpers need vertex storage buffers and are not drawn on the downlevel (WebGL2) tier"
+            }
+        }
+    }
+}
+
+/// Fraction of the environment intensity used as uniform ambient irradiance
+/// when image-based lighting is unavailable (downlevel tier). A unit-intensity
+/// environment is approximated as a neutral grey sky of radiance 0.5, close
+/// to the mean luminance of typical outdoor/studio HDRIs, so environment-lit
+/// scenes keep their diffuse fill instead of going black.
+pub(crate) const DOWNLEVEL_ENVIRONMENT_AMBIENT_FALLBACK: f32 = 0.5;
 
 /// Authoring facts owned by one publication before camera-dependent work.
 pub(crate) struct OwnedRenderScene {
@@ -964,6 +1041,8 @@ impl ExtractedScene {
 
             local_light_upload_cache: Vec::with_capacity(16),
             directional_light_upload_cache: Vec::with_capacity(4),
+            downlevel_tier: false,
+            downlevel_reports: Arc::new(AtomicU32::new(0)),
         }
     }
 
@@ -1026,6 +1105,70 @@ impl ExtractedScene {
 
             local_light_upload_cache: Vec::with_capacity(16),
             directional_light_upload_cache: Vec::with_capacity(4),
+            downlevel_tier: false,
+            downlevel_reports: Arc::new(AtomicU32::new(0)),
+        }
+    }
+
+    /// Switch the GPU-facing light buffers between the full tier (storage
+    /// buffers sized to the light count) and the downlevel tier (uniform
+    /// buffers holding exactly [`crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS`]
+    /// / [`crate::core::DOWNLEVEL_MAX_LOCAL_LIGHTS`] records, matching the
+    /// `array<Struct_lights, N>` uniform declarations).
+    pub(crate) fn set_downlevel_tier(&mut self, downlevel: bool) {
+        if self.downlevel_tier == downlevel {
+            return;
+        }
+        self.downlevel_tier = downlevel;
+        let (usage, directional_len, local_len) = if downlevel {
+            (
+                wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS,
+                crate::core::DOWNLEVEL_MAX_LOCAL_LIGHTS,
+            )
+        } else {
+            (
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                1,
+                1,
+            )
+        };
+        self.directional_light_storage_buffer = CpuBuffer::new(
+            vec![GpuLightStorage::default(); directional_len],
+            usage,
+            Some("ExtractedSceneDirectionalLightStorageBuffer"),
+        );
+        self.local_light_storage_buffer = CpuBuffer::new(
+            vec![GpuLightStorage::default(); local_len],
+            usage,
+            Some("ExtractedSceneLocalLightStorageBuffer"),
+        );
+    }
+
+    /// Share the once-per-renderer downlevel report mask with another view
+    /// state of the same renderer.
+    pub(crate) fn share_downlevel_reports(&mut self, reports: &Arc<AtomicU32>) {
+        self.downlevel_reports = Arc::clone(reports);
+    }
+
+    /// The once-per-renderer downlevel report mask.
+    pub(crate) fn downlevel_reports(&self) -> &Arc<AtomicU32> {
+        &self.downlevel_reports
+    }
+
+    /// Whether the GPU-facing buffers target the downlevel (WebGL2) tier.
+    #[inline]
+    #[must_use]
+    pub(crate) fn is_downlevel_tier(&self) -> bool {
+        self.downlevel_tier
+    }
+
+    /// Report a skipped downlevel feature once per extracted scene (one per
+    /// renderer) with `log::warn!`.
+    pub(crate) fn report_downlevel_skip(&self, skip: DownlevelSkip) {
+        let bit = skip as u32;
+        if self.downlevel_reports.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+            log::warn!("{}", skip.message());
         }
     }
 
@@ -2058,7 +2201,13 @@ impl ExtractedScene {
             upload_cache.push(extracted_light_to_gpu(light));
         }
 
-        if upload_cache.is_empty() {
+        if self.downlevel_tier {
+            self.fit_downlevel_light_array(
+                &mut upload_cache,
+                crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS,
+                DownlevelSkip::DirectionalLightCap,
+            );
+        } else if upload_cache.is_empty() {
             upload_cache.push(GpuLightStorage::default());
         }
 
@@ -2082,7 +2231,20 @@ impl ExtractedScene {
             upload_cache.push(extracted_light_to_gpu(light));
         }
 
-        if upload_cache.is_empty() {
+        if self.downlevel_tier {
+            if self
+                .local_lights()
+                .iter()
+                .any(|light| matches!(light.kind, LightKind::RectArea(_)))
+            {
+                self.report_downlevel_skip(DownlevelSkip::RectAreaLights);
+            }
+            self.fit_downlevel_light_array(
+                &mut upload_cache,
+                crate::core::DOWNLEVEL_MAX_LOCAL_LIGHTS,
+                DownlevelSkip::LocalLightCap,
+            );
+        } else if upload_cache.is_empty() {
             upload_cache.push(GpuLightStorage::default());
         }
 
@@ -2097,10 +2259,49 @@ impl ExtractedScene {
         self.local_light_upload_cache = upload_cache;
     }
 
+    /// Downlevel: clamp a light list to its uniform-array capacity (closest
+    /// first, as sorted by extraction) and pad it with inert records so the
+    /// upload always covers the whole `array<Struct_lights, N>` binding.
+    fn fit_downlevel_light_array(
+        &self,
+        lights: &mut Vec<GpuLightStorage>,
+        capacity: usize,
+        skip: DownlevelSkip,
+    ) {
+        if lights.len() > capacity {
+            self.report_downlevel_skip(skip);
+            lights.truncate(capacity);
+        }
+        lights.resize(capacity, GpuLightStorage::default());
+    }
+
+    /// Number of local lights the shader iterates. On the downlevel tier this
+    /// is clamped to the uniform-array capacity.
+    fn uploaded_local_light_count(&self) -> usize {
+        if self.downlevel_tier {
+            self.local_light_count
+                .min(crate::core::DOWNLEVEL_MAX_LOCAL_LIGHTS)
+        } else {
+            self.local_light_count
+        }
+    }
+
+    /// Number of directional lights the shader iterates. On the downlevel
+    /// tier this is clamped to the uniform-array capacity.
+    fn uploaded_directional_light_count(&self) -> usize {
+        if self.downlevel_tier {
+            self.directional_light_count()
+                .min(crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS)
+        } else {
+            self.directional_light_count()
+        }
+    }
+
     fn sync_local_light_metadata_buffer(&mut self) {
+        let uploaded = self.uploaded_local_light_count() as u32;
         let new_metadata = LightBufferMetadata {
-            total_light_count: self.local_light_count as u32,
-            active_local_light_count: self.local_light_count as u32,
+            total_light_count: uploaded,
+            active_local_light_count: uploaded,
             ..Default::default()
         };
 
@@ -2112,9 +2313,23 @@ impl ExtractedScene {
 
     fn sync_environment_uniforms(&mut self, env_map_max_mip_level: f32) {
         let env = &self.envvironment;
+        // Downlevel tier: IBL (PMREM bake) and the procedural atmosphere are
+        // compute passes and are skipped, so the PMREM stays black. Keep an
+        // environment-lit scene from going black by adding the environment
+        // as uniform ambient irradiance (`ambient_light` is the existing
+        // ambient term every lit material already applies).
+        let environment_lit =
+            env.has_env_map() || matches!(self.background, BackgroundMode::Procedural(_));
+        let ambient_light = if self.downlevel_tier && environment_lit {
+            self.report_downlevel_skip(DownlevelSkip::ImageBasedLighting);
+            env.ambient
+                + Vec3::splat(env.intensity.max(0.0) * DOWNLEVEL_ENVIRONMENT_AMBIENT_FALLBACK)
+        } else {
+            env.ambient
+        };
         let new_uniforms = EnvironmentUniforms {
-            ambient_light: env.ambient,
-            directional_light_count: self.directional_light_count() as u32,
+            ambient_light,
+            directional_light_count: self.uploaded_directional_light_count() as u32,
             env_map_intensity: env.intensity,
             env_map_rotation: env.rotation,
             env_map_max_mip_level,

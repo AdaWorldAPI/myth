@@ -25,10 +25,17 @@ $$ endif
 @group(3) @binding(1) var s_screen_sampler: sampler;
 @group(3) @binding(2) var t_ssao: texture_2d<f32>;
 @group(3) @binding(3) var t_shadow_map_2d_array: texture_depth_2d_array;
+$$ if MYTH_DOWNLEVEL is not defined
 @group(3) @binding(4) var t_shadow_map_cube_array: texture_depth_cube_array;
+$$ endif
 @group(3) @binding(5) var s_shadow_map_compare: sampler_comparison;
 @group(3) @binding(6) var<uniform> u_local_light_buffer_metadata: LightBufferMetadata;
+$$ if MYTH_DOWNLEVEL is defined
+// Downlevel (WebGL2) layout: capped uniform array, no storage buffers.
+@group(3) @binding(7) var<uniform> st_local_lights: array<Struct_lights, 32>;
+$$ else
 @group(3) @binding(7) var<storage, read> st_local_lights: array<Struct_lights>;
+$$ endif
 $$ if USE_CLUSTERED_SHADING is defined
 @group(3) @binding(8) var<uniform> u_clustered_lighting: ClusteredLightingParams;
 @group(3) @binding(9) var<storage, read> st_cluster_records: array<ClusterRecord>;
