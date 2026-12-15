@@ -52,8 +52,10 @@ pollster = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 rust-embed = { workspace = true, features = ["debug-embed"] }
-# `webgl` lets wgpu fall back to WebGL2 (the downlevel render tier) when
-# WebGPU is unavailable or `RendererInitConfig::backends` selects GL.
+# `webgl` lets the renderer fall back to WebGL2 (the downlevel render tier)
+# when the browser offers no WebGPU adapter (windowed and headless init), or
+# when `RendererInitConfig::backends` excludes BROWSER_WEBGPU. It also
+# compiles wgpu-core into the wasm module.
 wgpu = { workspace = true, features = ["webgpu", "webgl", "fragile-send-sync-non-atomic-wasm"] }
 web-sys = { workspace = true, features = ["Location", "Navigator", "OffscreenCanvas", "UrlSearchParams", "Window"] }
 

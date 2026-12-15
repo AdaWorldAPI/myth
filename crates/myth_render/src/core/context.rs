@@ -18,12 +18,17 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use crate::settings::{RenderPath, RendererInitConfig, RendererSettings};
 use myth_core::{Error, PlatformError, Result};
 
-fn create_window_instance(backends: Option<wgpu::Backends>) -> wgpu::Instance {
+fn window_instance_descriptor(backends: Option<wgpu::Backends>) -> wgpu::InstanceDescriptor {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
     if let Some(backends) = backends {
         descriptor.backends = backends;
     }
-    wgpu::Instance::new(descriptor)
+    descriptor
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn create_window_instance(backends: Option<wgpu::Backends>) -> wgpu::Instance {
+    wgpu::Instance::new(window_instance_descriptor(backends))
 }
 
 fn create_window_surface<W>(instance: &wgpu::Instance, window: W) -> Result<wgpu::Surface<'static>>
@@ -665,7 +670,18 @@ impl WgpuContext {
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
+        #[cfg(not(target_arch = "wasm32"))]
         let instance = create_window_instance(init_config.backends);
+        // Web: WebGPU support must be decided before the canvas surface is
+        // created, because the surface (and a WebGL2 context) belongs to the
+        // instance. `navigator.gpu` can exist while `requestAdapter()` yields
+        // null (e.g. Chrome on Linux); then the instance is created without
+        // BROWSER_WEBGPU and falls back to WebGL2 when GL is allowed.
+        #[cfg(target_arch = "wasm32")]
+        let instance = wgpu::util::new_instance_with_webgpu_detection(window_instance_descriptor(
+            init_config.backends,
+        ))
+        .await;
         let surface = create_window_surface(&instance, window)?;
         Self::new_windowed(instance, surface, init_config, settings, width, height).await
     }
@@ -961,15 +977,27 @@ impl WgpuContext {
         let requested = init_config.backends.unwrap_or(wgpu::Backends::all());
         let mut webgpu_error = None;
         if requested.contains(wgpu::Backends::BROWSER_WEBGPU) {
-            let instance =
-                wgpu::Instance::new(Self::headless_instance_descriptor(init_config.backends));
-            match Self::request_adapter_for(&instance, init_config, None).await {
-                Ok(adapter) => return Ok((adapter, None)),
-                Err(error) if requested.contains(wgpu::Backends::GL) => {
-                    log::warn!("WebGPU adapter unavailable ({error}); falling back to WebGL2");
-                    webgpu_error = Some(error);
+            if wgpu::util::is_browser_webgpu_supported().await {
+                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                    backends: wgpu::Backends::BROWSER_WEBGPU,
+                    ..Self::headless_instance_descriptor(init_config.backends)
+                });
+                match Self::request_adapter_for(&instance, init_config, None).await {
+                    Ok(adapter) => return Ok((adapter, None)),
+                    Err(error) if requested.contains(wgpu::Backends::GL) => {
+                        log::warn!(
+                            "WebGPU adapter request failed ({error}); falling back to WebGL2"
+                        );
+                        webgpu_error = Some(error);
+                    }
+                    Err(error) => return Err(error),
                 }
-                Err(error) => return Err(error),
+            } else if requested.contains(wgpu::Backends::GL) {
+                log::info!("This browser offers no WebGPU adapter; using WebGL2");
+            } else {
+                webgpu_error = Some(Error::Platform(PlatformError::AdapterNotFound(
+                    "this browser offers no WebGPU adapter and GL was not requested".into(),
+                )));
             }
         }
         if !requested.contains(wgpu::Backends::GL) {

@@ -74,7 +74,7 @@ pub use bind_group_store::{
 };
 pub(crate) use bind_group_store::{BindGroupStore, ObjectBindGroupKey, RigidObjectBindGroupL0Key};
 pub(crate) use binding::GlobalStatePhysicalFailure;
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use binding::downlevel_global_binding_wgsl;
 pub(crate) use environment_store::EnvironmentStore;
 pub(crate) use internal_texture_registry::InternalTextureRegistry;
@@ -158,16 +158,21 @@ pub struct ResourceManager {
 impl ResourceManager {
     #[must_use]
     #[allow(clippy::too_many_lines)]
+    /// Creates a resource manager for the full (WebGPU / native) render tier.
+    ///
+    /// The tier is not inferred from the device: a `wgpu::Device` does not
+    /// expose the downlevel flags that decide it. Devices that may be
+    /// downlevel (WebGL2, GLES without cube arrays, ...) must use
+    /// [`Self::new_for_tier`] with the context's
+    /// [`RenderTierCapabilities`](crate::core::RenderTierCapabilities), as the
+    /// renderer does.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, anisotropy_clamp: u16) -> Self {
-        // Without an adapter snapshot, a device that exposes no storage
-        // buffers per stage (WebGL2) selects the downlevel resources.
-        let downlevel = device.limits().max_storage_buffers_per_shader_stage == 0;
         Self::with_model_allocator(
             device,
             queue,
             anisotropy_clamp,
             ModelBufferAllocator::new(),
-            downlevel,
+            false,
         )
     }
 
@@ -204,13 +209,12 @@ impl ResourceManager {
         anisotropy_clamp: u16,
         initial_capacity: usize,
     ) -> Self {
-        let downlevel = device.limits().max_storage_buffers_per_shader_stage == 0;
         Self::with_model_allocator(
             device,
             queue,
             anisotropy_clamp,
             ModelBufferAllocator::new_for_test(initial_capacity),
-            downlevel,
+            false,
         )
     }
 
@@ -233,12 +237,14 @@ impl ResourceManager {
         let system_textures = SystemTextures::new_for_tier(&device, &queue, downlevel);
 
         let sampler_registry = SamplerRegistry::new(&device, anisotropy_clamp);
+        let mut resources = GpuResourceStore::new(gpu_buffers, buffer_index);
+        resources.set_downlevel(downlevel);
 
         Self {
             device,
             queue,
             frame_index: 0,
-            resources: GpuResourceStore::new(gpu_buffers, buffer_index),
+            resources,
             bind_groups: BindGroupStore::default(),
             environments: EnvironmentStore::default(),
             internal_textures: InternalTextureRegistry::default(),

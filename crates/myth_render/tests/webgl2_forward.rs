@@ -296,6 +296,88 @@ fn assert_lit(label: &str, dark: &[u8], lit: &[u8]) {
     }
 }
 
+/// More directional lights (all shadowed) than the downlevel cap of 8, more
+/// visible local lights than the cap of 32 and a shadowed rect-area light.
+/// Each kind is capped independently: the strong point light in front of
+/// the box stays among the kept local lights, so the box is lit, every frame
+/// renders and nothing is logged at error level.
+#[wasm_bindgen_test]
+async fn webgl2_tier_caps_crowded_light_lists_per_kind() {
+    install_logger();
+    let mut renderer = renderer(wgpu::Backends::GL, RenderPath::BasicForward)
+        .await
+        .expect("a WebGL2 adapter and device through an OffscreenCanvas");
+    let errors_before = ERRORS.load(Ordering::Relaxed);
+
+    let assets = AssetServer::new();
+    let mut scene = Scene::new();
+    let target = scene.spawn_box(0.8, 0.8, 0.8, PhysicalMaterial::new(Vec4::ONE), &assets);
+    scene.edit_node(target).set_position(0., 0., 0.);
+
+    // Twelve weak shadowed suns: four more than the downlevel cap.
+    for i in 0..12 {
+        let mut sun = Light::new_directional(Vec3::ONE, 0.01);
+        sun.cast_shadows = true;
+        let sun = scene.add_light(sun);
+        scene
+            .edit_node(sun)
+            .set_position(i as f32 - 6.0, 4., 5.)
+            .look_at(Vec3::ZERO);
+    }
+    // One strong point light right in front of the box, then 40 weak
+    // visible point lights in front of the camera: eight past the cap.
+    let mut lamp = Light::new_point(Vec3::ONE, 40.0, 4.0);
+    lamp.cast_shadows = true;
+    let lamp = scene.add_light(lamp);
+    scene.edit_node(lamp).set_position(0., 0., 1.2);
+    for i in 0..(DOWNLEVEL_MAX_LOCAL_LIGHTS + 8) {
+        let extra = scene.add_light(Light::new_point(Vec3::ONE, 0.001, 0.5));
+        scene
+            .edit_node(extra)
+            .set_position(-1.5 + i as f32 * 0.075, 1.0, 1.0);
+    }
+    // Rect-area lights are not rendered on this tier and take no local slot.
+    let mut panel = Light::new_rect_area(Vec3::ONE, 5.0, 1.0, 1.0, 4.0);
+    panel.cast_shadows = true;
+    let panel = scene.add_light(panel);
+    scene
+        .edit_node(panel)
+        .set_position(0., 1.5, 1.5)
+        .look_at(Vec3::ZERO);
+
+    let mut camera = Camera::new_perspective(45., 1., 0.1);
+    camera.set_viewport_size(SIZE as f32, SIZE as f32);
+    camera.set_aa_mode(AntiAliasingMode::None);
+    camera.update_view_projection(&Affine3A::from_translation(Vec3::new(0., 0., 5.)));
+    for frame_count in 0..3 {
+        scene.update_matrix_world();
+        renderer
+            .begin_frame(
+                &mut scene,
+                camera.extract_render_camera(),
+                &assets,
+                FrameTime {
+                    frame_count,
+                    ..Default::default()
+                },
+            )
+            .expect("WebGL2 crowded-light frame")
+            .render();
+    }
+    let image = pixels(&renderer).await;
+    let center = pixel(&image, SIZE / 2, SIZE / 2);
+    console_log!("WebGL2 crowded lights: box {center:?}");
+    assert!(
+        luma(center) > 200,
+        "the nearest strong point light must stay within the local cap: {center:?}"
+    );
+    let errors = ERRORS.load(Ordering::Relaxed) - errors_before;
+    assert_eq!(
+        errors, 0,
+        "crowded light lists logged {errors} device errors"
+    );
+}
+
 /// The same scene on the full tier (browser WebGPU, also BasicForward), so a
 /// WebGL2 failure can be told apart from a wrong scene. Skipped where the
 /// browser offers no WebGPU adapter.

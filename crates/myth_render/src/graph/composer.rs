@@ -1392,6 +1392,13 @@ impl<'a> FrameComposer<'a> {
                 .extracted_scene
                 .report_downlevel_skip(DownlevelSkip::StorageHelpers);
         }
+        // GPU-produced local lights are storage buffers merged by compute;
+        // a registered hook is never invoked on this tier.
+        if downlevel_tier && self.gpu_local_light_hook.is_some() {
+            self.ctx
+                .extracted_scene
+                .report_downlevel_skip(DownlevelSkip::GpuLocalLightHook);
+        }
         let world_marker_batches = self
             .ctx
             .pass_settings
@@ -2351,11 +2358,17 @@ impl<'a> FrameComposer<'a> {
             self.ctx.render_state,
             &self.ctx.camera,
             self.ctx.extracted_scene,
-            self.ctx
-                .wgpu_ctx
-                .device
-                .limits()
-                .max_storage_buffer_binding_size,
+            // Downlevel: clustered lighting never runs, so its storage
+            // capacity is not constrained (or reported) by this device.
+            if downlevel_tier {
+                u64::MAX
+            } else {
+                self.ctx
+                    .wgpu_ctx
+                    .device
+                    .limits()
+                    .max_storage_buffer_binding_size
+            },
             GlobalStateKey::new(self.ctx.render_state.id, self.ctx.extracted_scene.scene_id),
             self.ctx.clustered_lighting_enabled,
             self.ctx.extracted_scene.local_light_count() as u32,

@@ -193,3 +193,64 @@ fn full_tier_shaders_keep_storage_light_lists() {
     assert!(source.contains("var<uniform> u_ltc_table: LtcTable;"));
     assert!(!source.contains("array<Struct_lights, 32>"));
 }
+
+/// Downlevel text (declarations, comments, trailing template output) must
+/// never reach a full-tier shader: it would change the shader-module cache
+/// key and the compiled program on WebGPU / native.
+#[test]
+fn full_tier_shaders_contain_no_downlevel_text() {
+    let variants: &[&[&str]] = &[
+        &[],
+        &["HAS_SHADOWS", "RECEIVE_SHADOWS"],
+        &["HAS_SKINNING", "SUPPORT_SKINNING"],
+        &[
+            "HAS_MORPH_TARGETS",
+            "HAS_MORPH_NORMALS",
+            "HAS_MORPH_TANGENTS",
+        ],
+        &["USE_CLUSTERED_SHADING"],
+        &[
+            "USE_IBL",
+            "USE_CLEARCOAT",
+            "HAS_SHADOWS",
+            "RECEIVE_SHADOWS",
+            "USE_CLUSTERED_SHADING",
+        ],
+    ];
+    let passes: &[(&str, &[&str])] = &[
+        ("entry/main/physical", &[]),
+        ("entry/main/phong", &[]),
+        ("entry/main/unlit", &[]),
+        ("entry/utility/depth_prepass", &["SHADOW_PASS"]),
+        (
+            "entry/utility/depth_prepass",
+            &["IS_PREPASS", "OUTPUT_NORMAL"],
+        ),
+    ];
+    for (template, pass_defines) in passes {
+        for defines in variants {
+            let mut options = ShaderCompilationOptions::default();
+            options.add_define("ALPHA_MODE", "MASK");
+            options.add_define("HAS_NORMAL", "1");
+            options.add_define("HAS_UV", "1");
+            for define in defines.iter().chain(pass_defines.iter()) {
+                options.add_define(define, "1");
+            }
+            for key in [
+                "vertex_input_code",
+                "binding_code",
+                "scene_lighting_structs",
+                "clustered_lighting_structs",
+            ] {
+                options.inject_code(key, "");
+            }
+            let source = ShaderGenerator::generate_shader(template, &options);
+            for marker in ["MYTH_DOWNLEVEL", "Downlevel", "downlevel", "WebGL"] {
+                assert!(
+                    !source.contains(marker),
+                    "{template} {defines:?}: full-tier shader contains {marker:?}"
+                );
+            }
+        }
+    }
+}

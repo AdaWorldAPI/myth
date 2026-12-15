@@ -4,9 +4,10 @@
 // Uses existing depth textures with a non-filtering sampler for raw gathers.
 // WebGPU forbids using the filtering screen sampler with a depth texture,
 // even though textureGather itself does not interpolate depth values.
+$$ if MYTH_DOWNLEVEL is defined
 // Downlevel (WebGL2 / GLSL ES 3.00) has no textureGather and cannot fetch raw
 // texels from a comparison-sampled depth texture, so PCSS falls back to PCF.
-$$ if MYTH_DOWNLEVEL is not defined
+$$ else
 @group(3) @binding(16) var s_shadow_map_raw: sampler;
 $$ endif
 
@@ -283,5 +284,4 @@ fn sample_filtered_point_shadow(light: Struct_lights, position: vec3<f32>, norma
             ray, light.point_shadow_index, ref_depth);
     }
     return visibility / f32(filter_samples);
-}
-$$ endif
+}{$ endif $}

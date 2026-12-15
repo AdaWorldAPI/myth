@@ -1009,7 +1009,7 @@ pub(crate) fn downlevel_directional_light_uniform_size() -> u64 {
 
 /// Group 0 WGSL exactly as a downlevel [`ResourceManager`] generates it.
 /// Used by shader-variant tests that do not own a device.
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn downlevel_global_binding_wgsl() -> String {
     let usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
     let camera = BufferRef::new(256, usage, None);

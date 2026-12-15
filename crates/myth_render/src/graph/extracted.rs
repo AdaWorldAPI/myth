@@ -560,6 +560,9 @@ pub(crate) enum DownlevelSkip {
     GpuMorphTargets = 1 << 7,
     /// World markers and editor helpers (vertex storage buffers).
     StorageHelpers = 1 << 8,
+    /// A registered `inject_gpu_local_lights` hook (storage buffers merged
+    /// by a compute pass).
+    GpuLocalLightHook = 1 << 9,
 }
 
 impl DownlevelSkip {
@@ -591,6 +594,9 @@ impl DownlevelSkip {
             }
             Self::StorageHelpers => {
                 "world markers and editor helpers need vertex storage buffers and are not drawn on the downlevel (WebGL2) tier"
+            }
+            Self::GpuLocalLightHook => {
+                "the registered inject_gpu_local_lights hook produces storage-buffer lights merged by compute and is not invoked on the downlevel (WebGL2) tier"
             }
         }
     }
@@ -2081,6 +2087,23 @@ impl ExtractedScene {
     fn sort_lights(&mut self, camera: &RenderCamera, max_light_count: usize) {
         let visible_light_count = self.lights.len();
         let camera_position = camera.position.to_array().into();
+        if self.downlevel_tier {
+            // Downlevel: the uniform arrays bound per kind are the only
+            // limit. Each kind is capped independently and over-cap lights
+            // are reported once per renderer, never per frame.
+            let caps = cap_downlevel_lights(&mut self.lights, camera_position);
+            if caps.dropped_rect_area > 0 {
+                self.report_downlevel_skip(DownlevelSkip::RectAreaLights);
+            }
+            if caps.dropped_local > 0 {
+                self.report_downlevel_skip(DownlevelSkip::LocalLightCap);
+            }
+            if caps.dropped_directional > 0 {
+                self.report_downlevel_skip(DownlevelSkip::DirectionalLightCap);
+            }
+            self.local_light_count = caps.local_light_count;
+            return;
+        }
         let (local_light_count, truncated_count) =
             sort_and_truncate_lights(&mut self.lights, camera_position, max_light_count);
         if truncated_count > 0 {
@@ -3207,6 +3230,56 @@ fn sort_and_truncate_lights(
     (local_light_count, truncated_count)
 }
 
+/// Result of [`cap_downlevel_lights`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DownlevelLightCaps {
+    local_light_count: usize,
+    dropped_local: usize,
+    dropped_directional: usize,
+    dropped_rect_area: usize,
+}
+
+/// Downlevel (WebGL2) light selection. Rect-area lights are removed (they
+/// are not rendered on this tier), then the strongest-nearest
+/// [`crate::core::DOWNLEVEL_MAX_LOCAL_LIGHTS`] local lights and the strongest
+/// [`crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS`] directional lights are
+/// kept, each kind independently. Local lights stay at the head, ordered by
+/// camera score; retained directional lights keep the full tier's ID order.
+fn cap_downlevel_lights(
+    lights: &mut Vec<ExtractedLight>,
+    camera_position: Vec3,
+) -> DownlevelLightCaps {
+    let before = lights.len();
+    lights.retain(|light| !matches!(light.kind, LightKind::RectArea(_)));
+    let dropped_rect_area = before - lights.len();
+    let (local_light_count, _) = sort_and_truncate_lights(lights, camera_position, usize::MAX);
+
+    let dropped_local = local_light_count.saturating_sub(crate::core::DOWNLEVEL_MAX_LOCAL_LIGHTS);
+    lights.drain(local_light_count - dropped_local..local_light_count);
+    let local_light_count = local_light_count - dropped_local;
+
+    let directional = &mut lights[local_light_count..];
+    let dropped_directional = directional
+        .len()
+        .saturating_sub(crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS);
+    if dropped_directional > 0 {
+        directional.sort_by(|lhs, rhs| {
+            rhs.intensity
+                .total_cmp(&lhs.intensity)
+                .then_with(|| lhs.id.cmp(&rhs.id))
+        });
+        lights.truncate(local_light_count + crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS);
+        lights[local_light_count..].sort_by_key(|light| light.id);
+    }
+
+    DownlevelLightCaps {
+        local_light_count,
+        dropped_local,
+        dropped_directional,
+        dropped_rect_area,
+    }
+}
+
 fn extracted_light_radius(light: &ExtractedLight) -> f32 {
     match &light.kind {
         LightKind::Directional(_) => 0.0,
@@ -3242,7 +3315,8 @@ fn spot_bounding_sphere(position: Vec3, direction: Vec3, spot: &SpotLight) -> (V
 mod tests {
     use super::{
         ExtractedScene, ItemShaderFeatures, RenderWorldFullRebuildReason,
-        SubmittedWorldHistoryMarker, sort_and_truncate_lights, spot_bounding_sphere,
+        SubmittedWorldHistoryMarker, cap_downlevel_lights, sort_and_truncate_lights,
+        spot_bounding_sphere,
     };
     use glam::{Affine3A, Vec3, Vec4};
     use myth_assets::AssetServer;
@@ -3257,7 +3331,7 @@ mod tests {
     use myth_resources::mesh::Mesh;
     use myth_scene::Scene;
     use myth_scene::camera::{Camera, RenderCamera};
-    use myth_scene::light::{DirectionalLight, LightKind, PointLight, SpotLight};
+    use myth_scene::light::{DirectionalLight, LightKind, PointLight, RectAreaLight, SpotLight};
     #[cfg(feature = "3dgs")]
     use myth_scene::{
         GaussianGridReveal, GaussianPresentation, GaussianRadialReveal, GaussianRadialRevealFinish,
@@ -5482,6 +5556,70 @@ mod tests {
             area_half_height: Vec3::ZERO,
             shadow: None,
         }
+    }
+
+    #[test]
+    fn downlevel_caps_each_light_kind_independently_and_drops_rect_area_lights() {
+        let max_local = crate::core::DOWNLEVEL_MAX_LOCAL_LIGHTS;
+        let max_directional = crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS;
+        let mut lights = Vec::new();
+        // Twelve directional lights with rising intensity: only the eight
+        // strongest survive, and they do not eat into the local budget.
+        for id in 0..12 {
+            let mut light = directional_light(1000 + id);
+            light.intensity = id as f32;
+            lights.push(light);
+        }
+        // Forty local lights: the nearest-strongest 32 survive.
+        for id in 0..(max_local as u64 + 8) {
+            lights.push(point_light(
+                id,
+                Vec3::new(0.0, 0.0, -(id as f32 + 1.0)),
+                1.0,
+                2.0,
+            ));
+        }
+        let mut rect = point_light(5000, Vec3::new(0.0, 0.0, -1.0), 100.0, 5.0);
+        rect.kind = LightKind::RectArea(RectAreaLight {
+            width: 1.0,
+            height: 1.0,
+            range: 5.0,
+        });
+        lights.push(rect);
+
+        let caps = cap_downlevel_lights(&mut lights, Vec3::ZERO);
+
+        assert_eq!(caps.dropped_rect_area, 1);
+        assert_eq!(caps.local_light_count, max_local);
+        assert_eq!(caps.dropped_local, 8);
+        assert_eq!(caps.dropped_directional, 12 - max_directional);
+        assert_eq!(lights.len(), max_local + max_directional);
+        assert!(
+            lights[..max_local]
+                .iter()
+                .all(|light| matches!(light.kind, LightKind::Point(_))
+                    && light.id < max_local as u64),
+            "the nearest local lights are kept"
+        );
+        let directional_ids: Vec<u64> = lights[max_local..].iter().map(|light| light.id).collect();
+        assert_eq!(directional_ids, (1004..1012).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn downlevel_keeps_local_lights_when_directional_lights_exceed_the_shared_budget() {
+        let mut lights: Vec<ExtractedLight> =
+            (0..48).map(|id| directional_light(100 + id)).collect();
+        lights.push(point_light(1, Vec3::new(0.0, 0.0, -2.0), 1.0, 4.0));
+
+        let caps = cap_downlevel_lights(&mut lights, Vec3::ZERO);
+
+        assert_eq!(caps.local_light_count, 1);
+        assert_eq!(caps.dropped_local, 0);
+        assert_eq!(lights[0].id, 1);
+        assert_eq!(
+            lights.len(),
+            1 + crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS
+        );
     }
 
     #[test]

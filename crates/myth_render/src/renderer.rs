@@ -1149,14 +1149,14 @@ fn render_world_snapshot(
     }
 }
 
-fn max_extracted_light_count(device: &wgpu::Device) -> usize {
-    if device.limits().max_storage_buffers_per_shader_stage == 0 {
-        // Downlevel tier: lights are uploaded as fixed-size uniform arrays.
-        // Extraction keeps every candidate up to both caps; each segment is
-        // clamped (and reported) when it is packed for upload.
-        return crate::core::DOWNLEVEL_MAX_LOCAL_LIGHTS
-            + crate::core::DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS;
+fn max_extracted_light_count(wgpu_ctx: &WgpuContext) -> usize {
+    if wgpu_ctx.render_tier().is_downlevel() {
+        // Downlevel tier: extraction caps each light kind independently to
+        // its uniform array (`ExtractedScene::sort_lights`); no shared
+        // storage-buffer limit applies.
+        return usize::MAX;
     }
+    let device = &wgpu_ctx.device;
     let max_storage_binding_size = device.limits().max_storage_buffer_binding_size as usize;
     let max_gpu_light_count = max_storage_binding_size / std::mem::size_of::<GpuLightStorage>();
     let max_view_position_count = max_storage_binding_size / std::mem::size_of::<[f32; 4]>();
@@ -2087,7 +2087,7 @@ impl Renderer {
             &world.0.scene,
             &camera,
             attempt_time.residency_seconds,
-            max_extracted_light_count(&state.wgpu_ctx.device),
+            max_extracted_light_count(&state.wgpu_ctx),
             self.settings.clustered_shading,
             self.settings.gpu_driven != GpuDrivenMode::Off,
         );
@@ -2972,7 +2972,7 @@ impl Renderer {
                 {
                     state.gaussian_splatting_pass.invalidate_visual_picks();
                 }
-                log::info!("RenderPath changed to {:?}", self.settings.path);
+                log::info!("RenderPath changed to {effective_path:?}");
             }
 
             // Anisotropy

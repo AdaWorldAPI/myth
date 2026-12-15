@@ -1550,6 +1550,15 @@ pub struct RendererInitConfig {
     ///
     /// `None` lets wgpu choose the best available backend for the platform.
     /// Override this only when debugging backend-specific issues.
+    ///
+    /// On the web (wasm32) both the `webgpu` and `webgl` wgpu backends are
+    /// compiled in. WebGPU is used when this set contains
+    /// [`BROWSER_WEBGPU`](wgpu::Backends::BROWSER_WEBGPU) and the browser
+    /// returns a WebGPU adapter; otherwise, when [`GL`](wgpu::Backends::GL)
+    /// is allowed, the renderer falls back to WebGL2 (the downlevel render
+    /// tier, see [`crate::RenderTierCapabilities`]). A custom set without
+    /// `BROWSER_WEBGPU` therefore always yields a WebGL2 instance (wgpu-core
+    /// running in the page), and `Some(Backends::GL)` forces it.
     pub backends: Option<wgpu::Backends>,
 
     /// GPU adapter selection preference.

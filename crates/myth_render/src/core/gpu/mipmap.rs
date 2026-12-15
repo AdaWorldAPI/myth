@@ -179,6 +179,8 @@ pub struct MipmapGenerator {
     pipeline_factory_ns: u64,
     #[cfg(feature = "rdg_bench_support")]
     static_resource_factory_ns: u64,
+    /// Set once the downlevel layered-texture skip has been reported.
+    layered_skip_reported: std::sync::atomic::AtomicBool,
 }
 
 impl MipmapGenerator {
@@ -199,6 +201,7 @@ impl MipmapGenerator {
             pipeline_factory_ns: 0,
             #[cfg(feature = "rdg_bench_support")]
             static_resource_factory_ns: 0,
+            layered_skip_reported: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -355,6 +358,24 @@ impl MipmapGenerator {
     ) {
         let mip_count = texture.mip_level_count();
         if mip_count < 2 {
+            return;
+        }
+        // Per-layer generation binds D2 views. A texture with a fixed,
+        // different binding dimension (only reported on devices without
+        // ARBITRARY_BINDING_VIEW_DIMENSIONS, i.e. the downlevel/WebGL2
+        // tier; `None` everywhere else) cannot be bound that way.
+        if texture
+            .texture_binding_view_dimension()
+            .is_some_and(|dimension| dimension != wgpu::TextureViewDimension::D2)
+        {
+            if !self
+                .layered_skip_reported
+                .swap(true, std::sync::atomic::Ordering::Relaxed)
+            {
+                log::warn!(
+                    "runtime mipmap generation for cube and array textures is unavailable on the downlevel (WebGL2) tier; levels beyond the authored ones stay uninitialised"
+                );
+            }
             return;
         }
 
