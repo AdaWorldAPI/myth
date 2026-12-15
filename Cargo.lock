@@ -468,6 +468,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 
 [[package]]
+name = "causal-edge"
+version = "0.2.0"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+
+[[package]]
 name = "cc"
 version = "1.2.57"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1388,6 +1393,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
+
+[[package]]
 name = "glow"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1928,6 +1939,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "lance-graph-contract"
+version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+dependencies = [
+ "glob",
+ "serde",
+ "serde_yaml",
+]
+
+[[package]]
+name = "lance-graph-dt64"
+version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+dependencies = [
+ "lance-graph-contract",
+]
+
+[[package]]
+name = "lance-graph-onnx"
+version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+dependencies = [
+ "ndarray",
+]
+
+[[package]]
+name = "lance-graph-tflite"
+version = "0.0.0"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+dependencies = [
+ "causal-edge",
+ "lance-graph-contract",
+ "lance-graph-dt64",
+ "lance-graph-onnx",
+ "ndarray",
+ "serde_json",
+]
+
+[[package]]
 name = "lasso"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2049,6 +2099,16 @@ name = "macro_rules_attribute-proc_macro"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
+
+[[package]]
+name = "matrixmultiply"
+version = "0.3.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f607c237553f086e7043417a51df26b2eb899d3caff94e6a67592ff992fedc7"
+dependencies = [
+ "autocfg",
+ "rawpointer",
+]
 
 [[package]]
 name = "memchr"
@@ -2401,6 +2461,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "myth_face_landmarker"
+version = "0.4.0"
+dependencies = [
+ "lance-graph-tflite",
+ "myth_face_oracle",
+ "serde_json",
+ "sha2",
+ "web-time",
+]
+
+[[package]]
 name = "myth_face_oracle"
 version = "0.4.0"
 dependencies = [
@@ -2631,6 +2702,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ndarray"
+version = "0.17.2"
+source = "git+https://github.com/AdaWorldAPI/ndarray?branch=master#d06a8d40f2c8cd7d84378884e91f35d9fbb96949"
+dependencies = [
+ "matrixmultiply",
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "paste",
+ "portable-atomic",
+ "portable-atomic-util",
+ "rawpointer",
+]
+
+[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2673,6 +2759,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "num-complex"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "num-integer"
+version = "0.1.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
+dependencies = [
+ "num-traits",
 ]
 
 [[package]]
@@ -3437,6 +3541,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rawpointer"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60a357793950651c4ed0f3f52338f53b2f809f32d83a07f72909fa13e4c6c1e3"
+
+[[package]]
 name = "rayon"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3854,6 +3964,19 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
+]
+
+[[package]]
+name = "serde_yaml"
+version = "0.9.34+deprecated"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a8b1a1a2ebf674015cc02edccce75287f1a0130d394307b36743c2f5d504b47"
+dependencies = [
+ "indexmap",
+ "itoa",
+ "ryu",
+ "serde",
+ "unsafe-libyaml",
 ]
 
 [[package]]
@@ -4463,6 +4586,12 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "unsafe-libyaml"
+version = "0.2.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "untrusted"

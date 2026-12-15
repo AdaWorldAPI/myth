@@ -1,0 +1,34 @@
+[package]
+name = "myth_face_landmarker"
+description = "MediaPipe Face Landmarker (Tasks API, face_landmarker float16/1) composition: configuration-driven detection, ROI, landmarks, blendshapes and tracking over lance-graph-tflite neural stages."
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish = false
+
+[dependencies]
+sha2 = { workspace = true }
+# Monotonic per-stage timing on native and wasm32 (performance.now()).
+web-time = { workspace = true }
+# The neural stages' only executor. Optional and revision-pinned: a default
+# Myth build never compiles it. Cargo.lock records the exact lance-graph and
+# ndarray commits it resolves to.
+lance-graph-tflite = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+myth_face_oracle = { path = "../myth_face_oracle" }
+
+[features]
+default = []
+# Execute the three neural stages with lance-graph-tflite. Today this offers
+# only the explicitly labelled float oracle lane (EXO-630): LiteRT
+# BUILTIN_REF parity, not a production lane.
+lance-graph = ["dep:lance-graph-tflite"]
+
+[lints]
+workspace = true
