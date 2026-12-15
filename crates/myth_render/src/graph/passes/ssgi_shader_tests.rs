@@ -124,6 +124,7 @@ fn cs_contract() {
             format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let mut data = pixel.map(|v| half::f16::from_f32(v).to_bits()).repeat(16);
         if far_metadata {
@@ -164,6 +165,7 @@ fn cs_contract() {
             format: wgpu::TextureFormat::Depth32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
         .create_view(&wgpu::TextureViewDescriptor::default());
     let point = device.create_sampler(&wgpu::SamplerDescriptor::default());
@@ -265,7 +267,10 @@ fn cs_contract() {
         });
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     receiver.recv().unwrap().unwrap();
-    let mapped = readback.slice(..).get_mapped_range();
+    let mapped = readback
+        .slice(..)
+        .get_mapped_range()
+        .expect("SSGI test readback buffer");
     let values = bytemuck::cast_slice::<u8, f32>(&mapped);
     assert_eq!(&values[..3], &[1.0, 0.0, 0.0]);
     assert!((values[3] - 5.0).abs() < 1e-4);

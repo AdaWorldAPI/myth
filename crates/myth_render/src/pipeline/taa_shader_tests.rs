@@ -134,6 +134,7 @@ impl Fixture {
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let color_texture = |label, pixels: &[[f32; 4]]| {
@@ -450,7 +451,10 @@ impl Fixture {
             });
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         receiver.recv().unwrap().unwrap();
-        let mapped = readback.slice(..).get_mapped_range();
+        let mapped = readback
+            .slice(..)
+            .get_mapped_range()
+            .expect("TAA readback buffer");
         let mut pixels = Vec::new();
         for row in mapped.chunks_exact(row_bytes as usize) {
             let row = &row[..(self.width * pixel_bytes) as usize];

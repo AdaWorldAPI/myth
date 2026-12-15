@@ -49,6 +49,7 @@ fn texture(device: &wgpu::Device, format: wgpu::TextureFormat, copy: bool) -> wg
                 wgpu::TextureUsages::empty()
             },
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 
@@ -304,7 +305,13 @@ fn render_bounded(
         });
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     receiver.recv().unwrap().unwrap();
-    bytemuck::cast_slice(&readback.slice(..).get_mapped_range()).to_vec()
+    bytemuck::cast_slice(
+        &readback
+            .slice(..)
+            .get_mapped_range()
+            .expect("Outline behavior readback buffer"),
+    )
+    .to_vec()
 }
 
 #[test]

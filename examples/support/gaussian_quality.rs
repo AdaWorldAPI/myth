@@ -388,7 +388,9 @@ impl HdrReadbackTarget {
             .map_err(|error| quality_error(format!("quality capture callback failed: {error}")))?
             .map_err(|error| quality_error(format!("quality capture map failed: {error}")))?;
 
-        let mapped = slice.get_mapped_range();
+        let mapped = slice.get_mapped_range().map_err(|error| {
+            quality_error(format!("quality capture mapped range failed: {error}"))
+        })?;
         let unpadded_bytes_per_row = self.width * BYTES_PER_PIXEL;
         let capacity = usize::try_from(u64::from(unpadded_bytes_per_row) * u64::from(self.height))
             .map_err(|_| quality_error("quality capture output exceeds host usize"))?;

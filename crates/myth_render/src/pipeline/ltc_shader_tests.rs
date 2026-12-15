@@ -439,7 +439,10 @@ fn run_ltc_compute(
         .poll(wgpu::PollType::wait_indefinitely())
         .unwrap();
     receiver.recv().unwrap().unwrap();
-    let mapped = readback.slice(..).get_mapped_range();
+    let mapped = readback
+        .slice(..)
+        .get_mapped_range()
+        .expect("LTC lookup readback buffer");
     bytemuck::cast_slice::<u8, f32>(&mapped).to_vec()
 }
 

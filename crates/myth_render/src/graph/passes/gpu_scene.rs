@@ -402,7 +402,10 @@ fn create_gpu_scene_patch_staging_for_images(
         mapped_at_creation: true,
     });
     {
-        let mut mapped = staging.slice(..).get_mapped_range_mut();
+        let mut mapped = staging
+            .slice(..)
+            .get_mapped_range_mut()
+            .expect("GPU Scene patch staging buffer");
         if use_full_image {
             let mut staging_offset = 0usize;
             for image in images {
@@ -587,7 +590,9 @@ mod tests {
         rx.recv()
             .expect("GPU Scene Patch map callback was dropped")
             .expect("GPU Scene Patch readback map failed");
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .expect("GPU Scene Patch readback buffer");
         let bytes = mapped.to_vec();
         drop(mapped);
         readback.unmap();

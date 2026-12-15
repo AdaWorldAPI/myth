@@ -914,6 +914,7 @@ impl HistoryRegistry {
             format: spec.desc.format,
             usage: spec.desc.usage,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = Tracked::new(texture.create_view(&wgpu::TextureViewDescriptor {
             dimension: spec.canonical_view_dimension,

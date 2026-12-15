@@ -46,6 +46,7 @@ mod opaque_replacement_contract {
                     format: desc.format,
                     usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 let pool_view = pool.create_view(&wgpu::TextureViewDescriptor {
                     dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -518,7 +519,10 @@ mod opaque_replacement_contract {
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();
         rx.recv().unwrap().unwrap();
-        let mapped = buffer.slice(..).get_mapped_range();
+        let mapped = buffer
+            .slice(..)
+            .get_mapped_range()
+            .expect("replacement depth readback buffer");
         let center = 64 * 512 + 64 * 4;
         let pre = f32::from_le_bytes(mapped[center..center + 4].try_into().unwrap());
         let center = center + 128 * 512;

@@ -2744,10 +2744,16 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     impl AssetReader for DefaultCancellationProbe {
-        async fn read_bytes(&self, _uri: &str) -> Result<Vec<u8>> {
+        // The default `read_bytes_cancellable` awaits this future as soon as
+        // it calls the method, so running the effects at call time is the
+        // same as running them on the first poll.
+        fn read_bytes(
+            &self,
+            _uri: &str,
+        ) -> impl std::future::Future<Output = Result<Vec<u8>>> + Send {
             self.calls.fetch_add(1, Ordering::Relaxed);
             self.cancellation.cancel();
-            Ok(vec![1])
+            std::future::ready(Ok(vec![1]))
         }
     }
 

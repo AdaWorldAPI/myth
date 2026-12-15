@@ -51,7 +51,7 @@ myth = { package = "myth-engine", path = "../..", default-features = false, feat
 myth_resources.workspace = true
 bytemuck.workspace = true
 parking_lot.workspace = true
-wgpu = { version = "29", default-features = false }
+wgpu.workspace = true
 log.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

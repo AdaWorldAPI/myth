@@ -12990,7 +12990,10 @@ mod tests {
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();
         receiver.recv().unwrap().unwrap();
-        let bytes = readback.slice(..).get_mapped_range();
+        let bytes = readback
+            .slice(..)
+            .get_mapped_range()
+            .expect("history readback buffer");
         let expected = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
         for frame in 0..3 {
             assert_eq!(

@@ -110,6 +110,7 @@ fn fs_reflect(in: VertexOutput) -> @location(0) vec4<f32> {
             format,
             usage,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     };
     let normals = texture(
@@ -184,7 +185,10 @@ fn fs_reflect(in: VertexOutput) -> @location(0) vec4<f32> {
         });
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     receiver.recv().unwrap().unwrap();
-    let mapped = readback.slice(..).get_mapped_range();
+    let mapped = readback
+        .slice(..)
+        .get_mapped_range()
+        .expect("normal-precision readback buffer");
     let directions = bytemuck::cast_slice::<u8, [f32; 4]>(&mapped);
     // 1080p at a 60-degree vertical field of view. The smooth exact mirror
     // projection advances less than 0.1 px per fixture sample.

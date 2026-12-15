@@ -1802,7 +1802,9 @@ mod tests {
         rx.recv()
             .expect("rejected RDG queue-write map callback dropped")
             .expect("rejected RDG queue-write map failed");
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .expect("rejected RDG queue-write readback buffer");
         assert_eq!(&mapped[..16], &SENTINEL);
         drop(mapped);
         readback.unmap();
@@ -1926,7 +1928,9 @@ mod tests {
         rx.recv()
             .expect("persistent Buffer map callback was dropped")
             .expect("persistent Buffer readback map failed");
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .expect("persistent Buffer readback buffer");
         assert_eq!(
             u32::from_ne_bytes(mapped[..size_of::<u32>()].try_into().unwrap()),
             sentinel

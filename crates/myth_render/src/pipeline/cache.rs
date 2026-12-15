@@ -907,8 +907,11 @@ impl PipelineCache {
             immediate_size: 0,
         });
 
-        let vertex_buffers_layout: Vec<_> =
-            vertex_layout.buffers.iter().map(|l| l.as_wgpu()).collect();
+        let vertex_buffers_layout: Vec<_> = vertex_layout
+            .buffers
+            .iter()
+            .map(|l| Some(l.as_wgpu()))
+            .collect();
 
         let color_targets: Vec<Option<wgpu::ColorTargetState>> = canonical_key
             .color_targets
@@ -1264,13 +1267,14 @@ impl PipelineCache {
             },
         });
 
+        let vertex_buffers: Vec<_> = vertex_buffers.iter().cloned().map(Some).collect();
         let descriptor = wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(pipeline_layout),
             vertex: wgpu::VertexState {
                 module: shader_module,
                 entry_point: Some("vs_main"),
-                buffers: vertex_buffers,
+                buffers: &vertex_buffers,
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {

@@ -415,7 +415,11 @@ fn extract_shadow_atlas_readback(
     transfer: &GaussianShadowAtlasReadbackTransfer,
     submitted_frame: u64,
 ) -> GaussianShadowAtlasReadback {
-    let mapped = transfer.buffer.slice(..).get_mapped_range();
+    let mapped = transfer
+        .buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("Gaussian shadow-atlas readback buffer");
     let extract = |layout: GaussianShadowAtlasCopyLayout| {
         let mut depth_bytes = Vec::with_capacity(
             layout
@@ -1368,6 +1372,7 @@ mod tests {
             format: SHADOW_DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let mut encoder = gpu
             .device
@@ -1537,6 +1542,7 @@ mod tests {
                 format: SHADOW_DEPTH_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
             let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -1622,7 +1628,9 @@ mod tests {
                 .recv()
                 .expect("GS unsorted shadow readback callback dropped")
                 .expect("GS unsorted shadow readback mapping failed");
-            let mapped = slice.get_mapped_range();
+            let mapped = slice
+                .get_mapped_range()
+                .expect("GS unsorted shadow readback buffer");
             let result = f32::from_le_bytes(
                 mapped[..4]
                     .try_into()

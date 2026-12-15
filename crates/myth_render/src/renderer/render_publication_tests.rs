@@ -351,7 +351,11 @@ mod render_publication {
             .map_async(wgpu::MapMode::Read, move |s| tx.send(s).unwrap());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         rx.recv().unwrap().unwrap();
-        let bytes = buffer.slice(..).get_mapped_range().to_vec();
+        let bytes = buffer
+            .slice(..)
+            .get_mapped_range()
+            .expect("publication readback buffer")
+            .to_vec();
         buffer.unmap();
         bytes
     }

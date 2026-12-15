@@ -43,7 +43,10 @@ fn mapped_bytes(resources: &ResourceManager, buffer: &wgpu::Buffer, size: usize)
         .poll(wgpu::PollType::wait_indefinitely())
         .unwrap();
     receive.recv().unwrap().unwrap();
-    let mapped = buffer.slice(..).get_mapped_range();
+    let mapped = buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("material-uniform readback buffer");
     mapped[..size].to_vec()
 }
 
@@ -126,6 +129,7 @@ struct Primary { color: vec4<f32> }
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     let readback = resources.device.create_buffer(&wgpu::BufferDescriptor {

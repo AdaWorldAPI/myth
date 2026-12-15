@@ -117,7 +117,7 @@ impl CopyLayout {
             padded_bytes_per_row,
             buffer_size,
             pixel_format,
-            color_space: if rendered_view_format.is_srgb() {
+            color_space: if rendered_view_format.has_srgb_suffix() {
                 FrameReadbackColorSpace::Srgb
             } else {
                 FrameReadbackColorSpace::Linear
@@ -328,7 +328,11 @@ impl FrameReadbackQueue {
 
 fn extract_rgba(transfer: &Transfer) -> Vec<u8> {
     let layout = transfer.layout;
-    let mapped = transfer.buffer.slice(..).get_mapped_range();
+    let mapped = transfer
+        .buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("frame readback buffer");
     let pixel_len = usize::try_from(layout.width)
         .ok()
         .and_then(|width| {

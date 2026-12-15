@@ -1132,6 +1132,7 @@ impl<'a> PassNode<'a> for AtmosphereSkyToCubeNode<'a> {
                     base_array_layer: 0,
                     array_layer_count: Some(6),
                     usage: Some(wgpu::TextureUsages::STORAGE_BINDING),
+                    swizzle: wgpu::TextureComponentSwizzle::default(),
                 },
             ));
 

@@ -287,7 +287,7 @@ impl Renderer {
                 bias: wgpu::DepthBiasState::default(),
             });
 
-        let fragment_entry = if output_color_format.is_srgb() {
+        let fragment_entry = if output_color_format.has_srgb_suffix() {
             // Myth normally renders into an sRGB attachment. Its hardware
             // encoding is paired with the shader's gamma-to-linear conversion,
             // so this is a supported output path, not a startup warning.
@@ -305,7 +305,7 @@ impl Renderer {
             vertex: wgpu::VertexState {
                 entry_point: Some("vs_main"),
                 module: &module,
-                buffers: &[wgpu::VertexBufferLayout {
+                buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: 5 * 4,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![
@@ -313,7 +313,7 @@ impl Renderer {
                         1 => Float32x2,
                         2 => Uint32
                     ],
-                }],
+                })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             primitive: wgpu::PrimitiveState {
@@ -369,6 +369,7 @@ impl Renderer {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            texture_binding_view_dimension: None,
         });
         let placeholder_view =
             placeholder_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -582,6 +583,7 @@ impl Renderer {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+                texture_binding_view_dimension: None,
             });
             (texture, wgpu::Origin3d::ZERO, None)
         };

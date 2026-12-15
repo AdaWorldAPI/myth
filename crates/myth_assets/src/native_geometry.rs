@@ -14,6 +14,9 @@ use std::sync::Arc;
 use glam::Vec3;
 use myth_resources::buffer::BufferRef;
 use myth_resources::geometry::{Attribute, BoundingBox, BoundingSphere, Geometry, IndexAttribute};
+use myth_resources::stored_bits::{
+    buffer_usages_from_bits as usage_from_bits, buffer_usages_to_bits as usage_bits,
+};
 use serde::{Deserialize, Serialize};
 use wgpu::{BufferUsages, IndexFormat, PrimitiveTopology, VertexFormat, VertexStepMode};
 
@@ -175,6 +178,7 @@ vertex_formats!(
     Float64x3,
     Float64x4,
     Unorm10_10_10_2,
+    Snorm10_10_10_2,
     Unorm8x4Bgra,
 );
 
@@ -223,7 +227,7 @@ impl<'a> Encoder<'a> {
         if let Some(&index) = self.buffer_ids.get(&buffer.id) {
             let existing = &self.buffers[index];
             if existing.size != buffer.size as u64
-                || existing.usage != buffer.usage.bits()
+                || existing.usage != usage_bits(buffer.usage)
                 || self.blobs[existing.blob] != data
             {
                 return Err(invalid(
@@ -254,7 +258,7 @@ impl<'a> Encoder<'a> {
         self.buffers.push(Buffer {
             blob,
             size: buffer.size as u64,
-            usage: buffer.usage.bits(),
+            usage: usage_bits(buffer.usage),
         });
         self.buffer_ids.insert(buffer.id, index);
         Ok(index)
@@ -456,8 +460,7 @@ fn validate(document: &Document, data: &[&[u8]], payload_length: u64) -> Result<
     for buffer in &document.buffers {
         if buffer.blob >= data.len()
             || buffer.size > MAX_NATIVE_GEOMETRY_BYTES
-            || BufferUsages::from_bits(buffer.usage).is_none()
-            || buffer.usage == 0
+            || usage_from_bits(buffer.usage).is_none_or(BufferUsages::is_empty)
         {
             return Err(invalid("invalid buffer metadata"));
         }
@@ -476,7 +479,7 @@ fn validate(document: &Document, data: &[&[u8]], payload_length: u64) -> Result<
             .buffers
             .get(index)
             .ok_or_else(|| invalid("buffer reference is out of range"))?;
-        if buffer.usage & required.bits() == 0 {
+        if !usage_from_bits(buffer.usage).is_some_and(|usage| usage.intersects(required)) {
             return Err(invalid("buffer usage is incompatible with its role"));
         }
         Ok(data[buffer.blob])
@@ -698,17 +701,19 @@ pub fn decode_geometry(bytes: &[u8]) -> Result<Geometry> {
     validate(&document, &blobs, payload_length)?;
     // All ranges, references and lengths are validated before payload allocation.
     let data: Vec<_> = blobs.iter().map(|bytes| Arc::new(bytes.to_vec())).collect();
-    let buffers: Vec<_> = document
+    let buffers = document
         .buffers
         .iter()
         .map(|buffer| {
-            BufferRef::new(
+            let usage =
+                usage_from_bits(buffer.usage).ok_or_else(|| invalid("invalid buffer usage"))?;
+            Ok(BufferRef::new(
                 buffer.size as usize,
-                BufferUsages::from_bits_retain(buffer.usage),
+                usage,
                 Some("NativeGeometry"),
-            )
+            ))
         })
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
     let restore_attribute = |attribute: &AttributeRecord| -> Result<Attribute> {
         Ok(Attribute {
             buffer: buffers[attribute.buffer].clone(),

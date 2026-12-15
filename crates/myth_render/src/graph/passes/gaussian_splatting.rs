@@ -8059,7 +8059,8 @@ impl GaussianPickSample {
                 let mapped = slot
                     .buffer
                     .slice(0..std::mem::size_of::<[u32; 2]>() as u64)
-                    .get_mapped_range();
+                    .get_mapped_range()
+                    .expect("Gaussian visual-pick readback buffer");
                 let words = bytemuck::cast_slice::<u8, u32>(&mapped);
                 let resolved = resolve_gaussian_pick(&inner, words[0], f32::from_bits(words[1]));
                 drop(mapped);
@@ -9876,7 +9877,11 @@ impl GaussianVisibleReadbackSample {
             .map_async(wgpu::MapMode::Read, move |result| {
                 let mut shared = state.lock();
                 if result.is_ok() {
-                    let mapped = slot.buffer.slice(0..byte_size).get_mapped_range();
+                    let mapped = slot
+                        .buffer
+                        .slice(0..byte_size)
+                        .get_mapped_range()
+                        .expect("Gaussian visible-count readback buffer");
                     let counts = bytemuck::cast_slice::<u8, u32>(&mapped);
                     slot.stats.visible_splats =
                         Some(counts.iter().map(|&count| u64::from(count)).sum::<u64>());
@@ -20412,6 +20417,7 @@ pub(crate) mod tests {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: None,
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             })
             .await
         {
@@ -21368,7 +21374,9 @@ pub(crate) mod tests {
                 .expect("Gaussian sort readback callback dropped")
                 .expect("Gaussian sort readback mapping failed");
 
-            let mapped = slice.get_mapped_range();
+            let mapped = slice
+                .get_mapped_range()
+                .expect("Gaussian sort readback buffer");
             let actual: Vec<u32> = bytemuck::cast_slice(&mapped).to_vec();
             drop(mapped);
             readback.unmap();

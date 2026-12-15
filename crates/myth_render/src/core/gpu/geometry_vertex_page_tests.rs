@@ -53,7 +53,11 @@ fn map_bytes(resources: &ResourceManager, buffer: &wgpu::Buffer) -> Vec<u8> {
         .poll(wgpu::PollType::wait_indefinitely())
         .unwrap();
     receive.recv().unwrap().unwrap();
-    buffer.slice(..).get_mapped_range().to_vec()
+    buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("vertex-page readback buffer")
+        .to_vec()
 }
 
 fn copied_vertex_bytes(resources: &ResourceManager, vertices: &[&FrozenVertex]) -> Vec<u8> {
@@ -111,7 +115,7 @@ fn fs() -> @location(0) vec4<f32> {
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some("vs"),
-                buffers: &[wgpu::VertexBufferLayout {
+                buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: 12,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &[wgpu::VertexAttribute {
@@ -119,7 +123,7 @@ fn fs() -> @location(0) vec4<f32> {
                         offset: 0,
                         shader_location: 0,
                     }],
-                }],
+                })],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -152,6 +156,7 @@ fn fs() -> @location(0) vec4<f32> {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     let readback = resources.device.create_buffer(&wgpu::BufferDescriptor {

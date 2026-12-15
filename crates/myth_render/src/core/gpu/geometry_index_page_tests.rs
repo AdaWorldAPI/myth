@@ -60,7 +60,10 @@ fn index_bytes(resources: &ResourceManager, index: &FrozenIndex) -> Vec<u8> {
         .poll(wgpu::PollType::wait_indefinitely())
         .unwrap();
     receive.recv().unwrap().unwrap();
-    let mapped = readback.slice(..).get_mapped_range();
+    let mapped = readback
+        .slice(..)
+        .get_mapped_range()
+        .expect("index-page readback buffer");
     mapped[..size as usize].to_vec()
 }
 

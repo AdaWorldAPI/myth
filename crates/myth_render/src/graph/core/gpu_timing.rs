@@ -250,7 +250,11 @@ impl RdgGpuTimingRecorder {
 
     fn publish_mapped(&mut self, slot: &GpuTimingSlot, current_frame: u64) -> bool {
         let byte_size = u64::from(slot.query_count) * TIMESTAMP_SIZE;
-        let mapped = slot.readback_buffer.slice(0..byte_size).get_mapped_range();
+        let mapped = slot
+            .readback_buffer
+            .slice(0..byte_size)
+            .get_mapped_range()
+            .expect("GPU timestamp readback buffer");
         let timestamps = bytemuck::cast_slice::<u8, u64>(&mapped);
         assert_eq!(timestamps.len(), slot.pass_names.len() + 2);
         if self

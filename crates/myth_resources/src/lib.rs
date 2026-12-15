@@ -48,6 +48,7 @@ pub mod ssao;
 pub mod ssgi;
 pub mod ssr;
 pub mod ssss;
+pub mod stored_bits;
 pub mod taa;
 #[cfg(feature = "terrain")]
 pub mod terrain;

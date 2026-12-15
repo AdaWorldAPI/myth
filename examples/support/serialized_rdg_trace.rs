@@ -44,7 +44,7 @@ fn drain_gpu(engine: &Engine) -> myth::Result<()> {
     context
         .device
         .poll(wgpu::PollType::Wait {
-            submission_index: Some(fence),
+            submission_index: fence,
             timeout: Some(GPU_DRAIN_TIMEOUT),
         })
         .map_err(|error| {

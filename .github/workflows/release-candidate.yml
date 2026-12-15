@@ -30,10 +30,12 @@ jobs:
       - name: Install minimum supported Rust
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: '1.92.0'
+          toolchain: '1.95.0'
 
+      # rust-toolchain.toml pins the development toolchain; `+1.95.0`
+      # overrides it so this step really checks the declared MSRV.
       - name: Check SDK with the minimum supported Rust
-        run: cargo check --locked -p myth-engine --all-features
+        run: cargo +1.95.0 check --locked -p myth-engine --all-features
 
       - name: Build local crate archives together
         run: >-

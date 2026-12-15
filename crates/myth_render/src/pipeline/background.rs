@@ -51,10 +51,15 @@ impl PreparedRenderPipeline {
                     .vertex
                     .buffers
                     .iter()
-                    .map(|buffer| super::vertex::VertexBufferLayoutSignature {
-                        array_stride: buffer.array_stride,
-                        step_mode: buffer.step_mode,
-                        attributes: buffer.attributes.to_vec(),
+                    .map(|buffer| {
+                        let buffer = buffer
+                            .as_ref()
+                            .expect("background geometry pipelines bind every vertex buffer slot");
+                        super::vertex::VertexBufferLayoutSignature {
+                            array_stride: buffer.array_stride,
+                            step_mode: buffer.step_mode,
+                            attributes: buffer.attributes.to_vec(),
+                        }
                     })
                     .collect(),
             },
@@ -76,10 +81,12 @@ impl PreparedRenderPipeline {
             .vertex_layout
             .buffers
             .iter()
-            .map(|buffer| wgpu::VertexBufferLayout {
-                array_stride: buffer.array_stride,
-                step_mode: buffer.step_mode,
-                attributes: &buffer.attributes,
+            .map(|buffer| {
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: buffer.array_stride,
+                    step_mode: buffer.step_mode,
+                    attributes: &buffer.attributes,
+                })
             })
             .collect();
         // wgpu reports creation failures through the device's error scopes.
