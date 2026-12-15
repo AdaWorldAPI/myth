@@ -284,7 +284,9 @@ impl HdrReadbackTarget {
             .expect("pre-tone HDR readback callback vanished")
             .expect("pre-tone HDR buffer mapping failed");
 
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .expect("pre-tone HDR readback buffer");
         let unpadded_bytes_per_row = WIDTH as usize * BYTES_PER_PIXEL;
         let mut pixels = Vec::with_capacity((WIDTH * HEIGHT) as usize);
         for row in 0..HEIGHT as usize {

@@ -996,7 +996,7 @@ fn cpu_backed_geometry_streams(geometry: &Geometry) -> bool {
     let attributes = geometry.attributes();
     let indices = geometry.index_attribute();
     let count = if let Some(indices) = indices {
-        let required = u64::from(indices.count) * indices.format.byte_size() as u64;
+        let required = u64::from(indices.count) * u64::from(indices.format.byte_size());
         if !indices.buffer.usage.contains(wgpu::BufferUsages::INDEX)
             || required > indices.buffer.size as u64
             || indices

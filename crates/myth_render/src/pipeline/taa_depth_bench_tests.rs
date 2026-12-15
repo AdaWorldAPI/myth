@@ -138,6 +138,7 @@ impl BenchGpu {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 force_fallback_adapter: false,
                 compatible_surface: None,
+                apply_limit_buckets: false,
             })) {
                 Ok(adapter) => adapter,
                 Err(error) => {
@@ -210,6 +211,7 @@ impl Scene {
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let sampled = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT;
@@ -736,7 +738,11 @@ fn map_readback(gpu: &BenchGpu, buffer: &wgpu::Buffer) -> Vec<u8> {
         .poll(wgpu::PollType::wait_indefinitely())
         .unwrap();
     receiver.recv().unwrap().unwrap();
-    let data = buffer.slice(..).get_mapped_range().to_vec();
+    let data = buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("TAA benchmark readback buffer")
+        .to_vec();
     buffer.unmap();
     data
 }

@@ -136,7 +136,11 @@ fn capture(
         .poll(wgpu::PollType::wait_indefinitely())
         .unwrap();
     rx.recv().unwrap().expect("actual depth mapping");
-    let depth = depth_buffer.slice(..).get_mapped_range().to_vec();
+    let depth = depth_buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("actual depth readback buffer")
+        .to_vec();
     depth_buffer.unmap();
     (pixels, depth)
 }

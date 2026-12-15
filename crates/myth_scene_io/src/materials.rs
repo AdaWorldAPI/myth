@@ -8,6 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use myth_resources::stored_bits::{
+    buffer_usages_from_bits, buffer_usages_to_bits, shader_stages_from_bits, shader_stages_to_bits,
+};
 use myth_resources::texture::TextureSource;
 use myth_resources::{
     BindingDesc, BindingResource, Material, MaterialType, RenderableMaterialTrait, ResourceBuilder,
@@ -415,7 +418,7 @@ impl ShaderMaterialContract {
                             minimum_size: min_binding_size.map(std::num::NonZeroU64::get),
                             offset: *offset,
                             size: *size,
-                            usage: buffer.usage.bits(),
+                            usage: buffer_usages_to_bits(buffer.usage),
                             capacity: buffer.size,
                             bytes: content,
                         }
@@ -477,7 +480,7 @@ impl ShaderMaterialContract {
                 };
                 bindings.push(ShaderBindingDocument {
                     name: binding.name.into(),
-                    visibility: binding.visibility.bits(),
+                    visibility: shader_stages_to_bits(binding.visibility),
                     resource,
                 });
             }
@@ -496,7 +499,7 @@ impl ShaderMaterialContract {
                     defines: defines.to_map(),
                     settings: material.settings().into(),
                     uniform_bytes: bytes,
-                    uniform_usage: uniform.usage.bits(),
+                    uniform_usage: buffer_usages_to_bits(uniform.usage),
                     bindings_wgsl: builder.generate_wgsl(0),
                     bindings,
                     visited_textures: Vec::new(),
@@ -538,7 +541,7 @@ impl ShaderMaterialContract {
         {
             return Err(invalid("embedded shader exceeds 2 MiB"));
         }
-        if wgpu::BufferUsages::from_bits(self.uniform_usage).is_none() {
+        if buffer_usages_from_bits(self.uniform_usage).is_none() {
             return Err(invalid("unknown shader uniform buffer usage bits"));
         }
         let mut names = BTreeSet::new();
@@ -553,7 +556,7 @@ impl ShaderMaterialContract {
         for binding in &self.bindings {
             if binding.name.trim().is_empty()
                 || !names.insert(&binding.name)
-                || wgpu::ShaderStages::from_bits(binding.visibility).is_none()
+                || shader_stages_from_bits(binding.visibility).is_none()
             {
                 return Err(invalid(
                     "invalid or duplicate shader binding name/visibility",
@@ -569,7 +572,7 @@ impl ShaderMaterialContract {
                 ..
             } = &binding.resource
             {
-                if wgpu::BufferUsages::from_bits(*usage).is_none()
+                if buffer_usages_from_bits(*usage).is_none()
                     || bytes.len() > *capacity
                     || bytes.len() > 16 * 1024 * 1024
                     || *offset > *capacity as u64

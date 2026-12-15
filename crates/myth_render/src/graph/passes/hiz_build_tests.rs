@@ -35,7 +35,13 @@ fn readback(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<[f32; 4]> {
         });
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     receiver.recv().unwrap().unwrap();
-    bytemuck::cast_slice(&buffer.slice(..).get_mapped_range()).to_vec()
+    bytemuck::cast_slice(
+        &buffer
+            .slice(..)
+            .get_mapped_range()
+            .expect("Hi-Z readback buffer"),
+    )
+    .to_vec()
 }
 
 #[test]
@@ -81,6 +87,7 @@ fn hiz_gpu_preserves_odd_viewport_edges_and_traces_last_row() {
             format: wgpu::TextureFormat::Depth32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
         let hierarchy = device.create_texture(&wgpu::TextureDescriptor {
@@ -96,6 +103,7 @@ fn hiz_gpu_preserves_odd_viewport_edges_and_traces_last_row() {
             format: wgpu::TextureFormat::R32Float,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let mip_views: Vec<_> = (0..levels)
             .map(|level| {

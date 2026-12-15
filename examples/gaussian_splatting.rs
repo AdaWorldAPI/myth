@@ -1537,7 +1537,7 @@ fn drain_probe_gpu(engine: &Engine) -> myth::Result<()> {
     context
         .device
         .poll(wgpu::PollType::Wait {
-            submission_index: Some(fence),
+            submission_index: fence,
             timeout: Some(Duration::from_secs(DEFAULT_PROBE_TIMEOUT_SECS)),
         })
         .map_err(|error| {

@@ -139,7 +139,10 @@ fn read_level(
         .map_async(wgpu::MapMode::Read, move |r| send.send(r).unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     recv.recv().unwrap().unwrap();
-    let mapped = read.slice(..).get_mapped_range();
+    let mapped = read
+        .slice(..)
+        .get_mapped_range()
+        .expect("authored-mip readback buffer");
     let mut result = Vec::new();
     for layer in 0..extent.depth_or_array_layers {
         for y in 0..extent.height {

@@ -191,6 +191,7 @@ impl RawFixture {
                     | wgpu::TextureUsages::COPY_DST
                     | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let depth = texture(
@@ -243,6 +244,7 @@ impl RawFixture {
             format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let noise = texture(
             "deterministic hemisphere sample",
@@ -712,7 +714,11 @@ impl RawFixture {
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();
         receiver.recv().unwrap().unwrap();
-        let mapped = self.readback.slice(..).get_mapped_range();
+        let mapped = self
+            .readback
+            .slice(..)
+            .get_mapped_range()
+            .expect("SSGI raw readback buffer");
         let pixels = bytemuck::cast_slice::<u8, [f32; 4]>(&mapped);
         let result = pixels[(RECEIVER_X / 2) as usize];
         drop(mapped);

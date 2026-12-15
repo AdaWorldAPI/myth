@@ -243,6 +243,7 @@ struct Camera {{ camera_position:vec3f }};
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             gpu.queue.write_texture(
                 t.as_image_copy(),
@@ -332,6 +333,7 @@ struct Camera {{ camera_position:vec3f }};
             format: wgpu::TextureFormat::Rgba32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = output.create_view(&Default::default());
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -378,7 +380,13 @@ struct Camera {{ camera_position:vec3f }};
             .map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         rx.recv().unwrap().unwrap();
-        bytemuck::cast_slice::<u8, [f32; 4]>(&readback.slice(..).get_mapped_range()).to_vec()
+        bytemuck::cast_slice::<u8, [f32; 4]>(
+            &readback
+                .slice(..)
+                .get_mapped_range()
+                .expect("terrain surface readback buffer"),
+        )
+        .to_vec()
     };
     let normal = |x: f32, y: f32, z: f32| {
         let x = x / 255. * 2. - 1.;

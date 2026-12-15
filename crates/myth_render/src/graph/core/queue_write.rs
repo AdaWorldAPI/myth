@@ -195,7 +195,9 @@ impl RdgQueueWriteBatch {
         RdgStagingAllocation {
             buffer: slice.buffer().clone(),
             offset: slice.offset(),
-            view: slice.get_mapped_range_mut(),
+            view: slice
+                .get_mapped_range_mut()
+                .expect("RDG staging-belt allocation"),
         }
     }
 
@@ -223,7 +225,9 @@ impl RdgQueueWriteBatch {
             .expect("recording RDG queue-write batch lost its staging belt")
             .allocate(size, alignment);
         let offset = slice.offset();
-        let mut view = slice.get_mapped_range_mut();
+        let mut view = slice
+            .get_mapped_range_mut()
+            .expect("RDG staging-belt allocation");
         fill(&mut view);
         drop(view);
         encode(

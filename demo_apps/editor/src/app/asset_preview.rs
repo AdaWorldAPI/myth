@@ -605,6 +605,7 @@ fn copy_thumbnail(
         format: source.format(),
         usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        texture_binding_view_dimension: None,
     });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("Copy asset thumbnail"),

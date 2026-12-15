@@ -93,7 +93,10 @@ async fn center_rgb(renderer: &Renderer, tick: u64) -> [u8; 3] {
     #[cfg(not(target_arch = "wasm32"))]
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     rx.recv_async().await.unwrap().unwrap();
-    let pixel = result.slice(..).get_mapped_range();
+    let pixel = result
+        .slice(..)
+        .get_mapped_range()
+        .expect("published world pixel buffer");
     [pixel[0], pixel[1], pixel[2]]
 }
 

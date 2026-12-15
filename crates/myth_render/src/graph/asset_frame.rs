@@ -246,7 +246,7 @@ impl GeometryFrameStore {
         debug_assert!(self.records.is_empty());
         debug_assert_eq!(self.record_snapshots.len(), 0);
         debug_assert_eq!(self.snapshot_records.len(), 0);
-        debug_assert!(self.live_source_snapshots.is_empty());
+        debug_assert_eq!(self.live_source_snapshots.len(), 0);
         debug_assert_eq!(self.source_geometry_joins.len(), 0);
 
         for source in render_lists.frame_source_ids() {
@@ -316,7 +316,7 @@ impl GeometryFrameStore {
         debug_assert_eq!(self.live_current.len(), 0);
         debug_assert_eq!(self.record_snapshots.len(), 0);
         debug_assert_eq!(self.snapshot_records.len(), 0);
-        debug_assert!(self.live_source_snapshots.is_empty());
+        debug_assert_eq!(self.live_source_snapshots.len(), 0);
         debug_assert_eq!(self.source_geometry_joins.len(), 0);
 
         debug_assert!(

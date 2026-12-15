@@ -382,6 +382,7 @@ impl MipmapGenerator {
                     base_array_layer: layer,
                     array_layer_count: Some(1),
                     usage: Some(wgpu::TextureUsages::TEXTURE_BINDING),
+                    swizzle: wgpu::TextureComponentSwizzle::default(),
                 });
 
                 let dst_view = texture.create_view(&wgpu::TextureViewDescriptor {
@@ -394,6 +395,7 @@ impl MipmapGenerator {
                     base_array_layer: layer,
                     array_layer_count: Some(1),
                     usage: Some(wgpu::TextureUsages::RENDER_ATTACHMENT),
+                    swizzle: wgpu::TextureComponentSwizzle::default(),
                 });
 
                 let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {

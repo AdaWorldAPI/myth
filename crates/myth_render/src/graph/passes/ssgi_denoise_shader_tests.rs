@@ -180,6 +180,7 @@ fn render_diffuse_lighting(tail: LightingTail) -> Vec<LightingStatistics> {
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     };
     let upload = |target: &wgpu::Texture, pixels: &[[f32; 4]]| {
@@ -505,7 +506,10 @@ fn render_diffuse_lighting(tail: LightingTail) -> Vec<LightingStatistics> {
         });
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     receiver.recv().unwrap().unwrap();
-    let mapped = readback.slice(..).get_mapped_range();
+    let mapped = readback
+        .slice(..)
+        .get_mapped_range()
+        .expect("SSGI denoise readback buffer");
     let value = |sample: usize, image: usize, x: u32, y: u32, channel: usize| {
         let offset = (sample * 2 + image) * IMAGE_BYTES as usize
             + ((y * SIZE + x) as usize * 4 + channel) * 2;

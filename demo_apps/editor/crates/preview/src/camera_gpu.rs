@@ -252,7 +252,7 @@ fn readback_with_timeout(renderer: &Renderer) -> Vec<u8> {
         });
     device
         .poll(wgpu::PollType::Wait {
-            submission_index: Some(submission),
+            submission_index: submission,
             timeout: Some(GPU_TIMEOUT),
         })
         .expect("preview GPU submission must finish within ten seconds");
@@ -260,7 +260,10 @@ fn readback_with_timeout(renderer: &Renderer) -> Vec<u8> {
         .recv_timeout(GPU_TIMEOUT)
         .expect("preview readback callback must finish within ten seconds")
         .expect("preview readback must map successfully");
-    let mapped = buffer.slice(..).get_mapped_range();
+    let mapped = buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("preview readback buffer");
     let pixels = mapped
         .chunks_exact(padded_row as usize)
         .flat_map(|row| row[..row_bytes as usize].iter().copied())

@@ -1599,7 +1599,9 @@ mod tests {
         rx.recv()
             .expect("GpuScene Cull map callback was dropped")
             .expect("GpuScene Cull readback map failed");
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .expect("GpuScene Cull readback buffer");
         let args =
             bytemuck::pod_read_unaligned(&mapped[..GPU_SCENE_INDEXED_ARGUMENT_SIZE as usize]);
         let visible = bytemuck::cast_slice(
@@ -1759,7 +1761,9 @@ mod tests {
         rx.recv()
             .expect("GpuScene packed Cull map callback was dropped")
             .expect("GpuScene packed Cull readback map failed");
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .expect("GpuScene packed Cull readback buffer");
         let args = mapped[..argument_size as usize]
             .chunks_exact(GPU_SCENE_INDEXED_ARGUMENT_SIZE as usize)
             .map(bytemuck::pod_read_unaligned)
@@ -2054,7 +2058,9 @@ mod tests {
         rx.recv()
             .expect("GpuScene multi-bin map callback was dropped")
             .expect("GpuScene multi-bin readback map failed");
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .expect("GpuScene multi-bin readback buffer");
         let args = mapped[..argument_size as usize]
             .chunks_exact(GPU_SCENE_INDEXED_ARGUMENT_SIZE as usize)
             .map(bytemuck::pod_read_unaligned)

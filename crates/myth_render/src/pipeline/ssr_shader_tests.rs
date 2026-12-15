@@ -159,6 +159,7 @@ fn execute_with_camera(
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     };
     let color = |width, height, pixels: Vec<[f32; 4]>| {
@@ -362,7 +363,10 @@ fn execute_with_camera(
         });
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     receiver.recv().unwrap().unwrap();
-    let mapped = readback.slice(..).get_mapped_range();
+    let mapped = readback
+        .slice(..)
+        .get_mapped_range()
+        .expect("SSR readback buffer");
     *bytemuck::from_bytes(&mapped)
 }
 

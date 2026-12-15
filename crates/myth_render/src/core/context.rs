@@ -395,6 +395,7 @@ impl WgpuContext {
                 power_preference: init_config.power_preference,
                 compatible_surface: Some(&surface),
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             })
             .await
             .map_err(|e| Error::Platform(PlatformError::AdapterNotFound(e.to_string())))?;
@@ -417,7 +418,7 @@ impl WgpuContext {
             .formats
             .iter()
             .copied()
-            .find(wgpu::TextureFormat::is_srgb)
+            .find(wgpu::TextureFormat::has_srgb_suffix)
             .or_else(|| caps.formats.first().copied())
             .ok_or_else(|| {
                 Error::Platform(PlatformError::SurfaceConfigFailed(
@@ -463,6 +464,7 @@ impl WgpuContext {
             present_mode,
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: vec![view_format],
+            color_space: wgpu::SurfaceColorSpace::Auto,
         };
 
         surface.configure(&device, &config);
@@ -523,6 +525,7 @@ impl WgpuContext {
                 power_preference: init_config.power_preference,
                 compatible_surface: None,
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             })
             .await
             .map_err(|e| Error::Platform(PlatformError::AdapterNotFound(e.to_string())))?;
@@ -741,11 +744,12 @@ impl WgpuContext {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: if format.is_srgb() {
+            view_formats: if format.has_srgb_suffix() {
                 &gamma_view_format
             } else {
                 &[]
             },
+            texture_binding_view_dimension: None,
         })
     }
 
@@ -922,6 +926,7 @@ impl WgpuContext {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         };
         let texture = device.create_texture(&desc);
         texture.create_view(&wgpu::TextureViewDescriptor::default())

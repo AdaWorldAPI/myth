@@ -359,7 +359,9 @@ fn uri_document() -> SceneDocument {
                 defines: BTreeMap::new(),
                 settings: MaterialSettingsDocument::default(),
                 uniform_bytes: Vec::new(),
-                uniform_usage: wgpu::BufferUsages::UNIFORM.bits(),
+                uniform_usage: myth::resources::stored_bits::buffer_usages_to_bits(
+                    wgpu::BufferUsages::UNIFORM,
+                ),
                 bindings_wgsl: String::new(),
                 bindings: Vec::new(),
                 visited_textures: vec!["image".into()],

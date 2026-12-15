@@ -2780,7 +2780,9 @@ mod tests {
             .recv()
             .expect("RDG buffer map callback dropped")
             .expect("RDG buffer map failed");
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .expect("RDG buffer readback buffer");
         let bytes = mapped.to_vec();
         drop(mapped);
         readback.unmap();
@@ -2838,7 +2840,9 @@ mod tests {
             .recv()
             .expect("RDG texture map callback dropped")
             .expect("RDG texture map failed");
-        let mapped = slice.get_mapped_range();
+        let mapped = slice
+            .get_mapped_range()
+            .expect("RDG texture readback buffer");
         let bytes = mapped.to_vec();
         drop(mapped);
         readback.unmap();
@@ -2965,6 +2969,7 @@ mod tests {
                 format: wgpu::TextureFormat::Rgba8Uint,
                 usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let layout = wgpu::TexelCopyBufferLayout {
                 offset: 0,
@@ -3334,6 +3339,7 @@ mod tests {
                 format: wgpu::TextureFormat::Rgba8Uint,
                 usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let mut storage = GraphStorage::new();
             storage.queue_write_batch = RdgQueueWriteBatch::with_backend(backend);
@@ -3444,6 +3450,7 @@ mod tests {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = Tracked::new(texture.create_view(&wgpu::TextureViewDescriptor::default()));
         let buffer = Tracked::new(context.device.create_buffer(&wgpu::BufferDescriptor {

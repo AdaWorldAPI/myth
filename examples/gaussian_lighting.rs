@@ -1764,7 +1764,7 @@ mod performance_probe {
         context
             .device
             .poll(wgpu::PollType::Wait {
-                submission_index: Some(fence),
+                submission_index: fence,
                 timeout: Some(GPU_DRAIN_TIMEOUT),
             })
             .map_err(|error| {

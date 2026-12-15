@@ -36,7 +36,7 @@ impl IndexPageRegion {
     /// An immutable allocation whose aligned size can be charged directly to its owner.
     pub(super) fn dedicated(device: &wgpu::Device, indices: &IndexAttribute) -> Option<Arc<Self>> {
         let source = indices.data.as_ref()?;
-        let len = (indices.count as usize).checked_mul(indices.format.byte_size())?;
+        let len = (indices.count as usize).checked_mul(indices.format.byte_size() as usize)?;
         let data = source.get(..len)?;
         if data.is_empty() || data.len() as u64 > device.limits().max_buffer_size {
             return None;

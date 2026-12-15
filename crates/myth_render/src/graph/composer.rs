@@ -1906,6 +1906,7 @@ impl<'a> FrameComposer<'a> {
                     format: view_format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 })
         });
         let frame_capture_view_tracked = frame_capture_texture.as_ref().map(|texture| {
@@ -5351,7 +5352,7 @@ impl<'a> FrameComposer<'a> {
                 output,
                 reconfigure_after_present,
                 |output| {
-                    output.present();
+                    self.ctx.wgpu_ctx.queue.present(output);
                     rdg_diagnostics.mark_presented();
                 },
                 || {

@@ -52,7 +52,11 @@ async fn pixels(renderer: &Renderer) -> Vec<u8> {
             tx.send(status).unwrap();
         });
     rx.recv_async().await.unwrap().unwrap();
-    let rgba = buffer.slice(..).get_mapped_range().to_vec();
+    let rgba = buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("transparent blend-order readback buffer")
+        .to_vec();
     buffer.unmap();
     rgba
 }

@@ -37,7 +37,7 @@ members = [
 
 [workspace.package]
 version = "0.4.0"
-rust-version = "1.92"
+rust-version = "1.95"
 edition = "2024"
 authors = ["Pan Xinmiao <pan_xinmiao@163.com>"]
 license = "MIT OR Apache-2.0"
@@ -70,8 +70,9 @@ myth_render    = { path = "crates/myth_render", version = "0.4.0", default-featu
 myth_app       = { path = "crates/myth_app", version = "0.4.0" }
 
 # Graphics and Math
-wgpu = { version = "29.0.4", features = ["wgsl"] }
-naga = { version = "29.0.4", features = ["wgsl-in"] }
+# AdaWorldAPI fork of wgpu (tracks gfx-rs trunk); Cargo.lock pins the revision.
+wgpu = { git = "https://github.com/AdaWorldAPI/wgpu", branch = "trunk", features = ["wgsl"] }
+naga = { git = "https://github.com/AdaWorldAPI/wgpu", branch = "trunk", features = ["wgsl-in"] }
 glam = { version = "0.32.1", features = ["bytemuck"] }
 bumpalo = "3.20.2"
 bytemuck = { version = "1.25", features = ["derive", "min_const_generics"] }

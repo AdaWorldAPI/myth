@@ -375,6 +375,7 @@ impl TransientPool {
             format: desc.format,
             usage: desc.usage,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let default_view = Tracked::new(view);
@@ -392,6 +393,7 @@ impl TransientPool {
                     mip_level_count: Some(1),
                     base_array_layer: 0,
                     array_layer_count: None,
+                    swizzle: wgpu::TextureComponentSwizzle::default(),
                 },
             )))
         } else {
@@ -602,6 +604,7 @@ impl TransientPool {
                 mip_level_count: key.mip_count,
                 base_array_layer: key.base_layer,
                 array_layer_count: key.layer_count,
+                swizzle: wgpu::TextureComponentSwizzle::default(),
             });
             Tracked::new(view)
         })
