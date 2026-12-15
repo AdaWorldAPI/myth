@@ -181,12 +181,16 @@ impl Weights {
             let dtype = info["dtype"].as_str().ok_or_else(|| bad("dtype"))?;
             let values: Vec<f32> = match dtype {
                 "F16" => raw
-                    .chunks_exact(2)
-                    .map(|c| f16::from_le_bytes([c[0], c[1]]).to_f32())
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| f16::from_le_bytes(*c).to_f32())
                     .collect(),
                 "F32" => raw
-                    .chunks_exact(4)
-                    .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| f32::from_le_bytes(*c))
                     .collect(),
                 other => {
                     return Err(OracleError::Weights(format!(
@@ -380,18 +384,22 @@ pub fn forward(
         return Err(OracleError::NonFinite { index });
     }
     let (mut mx, mut my) = (0f32, 0f32);
-    for p in points.chunks_exact(2) {
+    for p in points.as_chunks::<2>().0 {
         mx += p[0];
         my += p[1];
     }
     mx /= LANDMARKS as f32;
     my /= LANDMARKS as f32;
     let centred: Vec<f32> = points
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .flat_map(|p| [p[0] - mx, p[1] - my])
         .collect();
     let radius = centred
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|p| (p[0] * p[0] + p[1] * p[1]).sqrt())
         .sum::<f32>()
         / LANDMARKS as f32;

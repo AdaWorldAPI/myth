@@ -21,6 +21,7 @@ members = [
     "crates/myth_render",
     "crates/myth_app",
     "crates/myth_face_oracle",
+    "crates/myth_face_landmarker",
     "demo_apps/showcase",
     "demo_apps/studies",
     "demo_apps/gltf_viewer",
@@ -424,6 +425,18 @@ codegen-units = 1
 # scalar loops make that minutes instead of seconds. Numerics are unchanged:
 # Rust does not reassociate or fuse float operations at any opt-level.
 [profile.dev.package.myth_face_oracle]
+opt-level = 3
+
+# The Face Landmarker's oracle lane runs the detector (164 ops) and FaceMesh
+# V2 (471 ops) through lance-graph-tflite's scalar reference kernels. Same
+# reasoning as above: optimisation changes speed, not the float results.
+[profile.dev.package.lance-graph-tflite]
+opt-level = 3
+
+[profile.dev.package.lance-graph-onnx]
+opt-level = 3
+
+[profile.dev.package.myth_face_landmarker]
 opt-level = 3
 
 [lints]
