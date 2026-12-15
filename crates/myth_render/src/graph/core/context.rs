@@ -1721,7 +1721,18 @@ pub fn build_screen_bind_group(
     shadow_cube_input: Option<TextureNodeId>,
     clustered: ClusteredScreenBindings,
 ) -> PreparedBindGroupId {
-    let use_clustered_layout = clustered.is_complete();
+    // Downlevel (WebGL2): no cube-array point shadows and never clustered.
+    let downlevel = ctx.system_textures.downlevel;
+    let shadow_cube_input = if downlevel {
+        debug_assert!(
+            shadow_cube_input.is_none(),
+            "point shadows are not scheduled on the downlevel tier"
+        );
+        None
+    } else {
+        shadow_cube_input
+    };
+    let use_clustered_layout = !downlevel && clustered.is_complete();
     #[cfg(debug_assertions)]
     let logical_dependencies = {
         let mut dependencies = SmallVec::<[ErasedResourceNodeId; 8]>::new();
@@ -1802,14 +1813,110 @@ pub fn build_screen_bind_group(
             .get_sub_view(id, &d2array_key)
             .expect("Group 3 D2Array shadow view must exist")
     });
-    let shadow_cube_view = shadow_cube_input.map_or(&sys.depth_cube_array, |id| {
-        views
-            .get_sub_view(id, &cube_key)
-            .expect("Group 3 cube-array shadow view must exist")
-    });
     let atmosphere_transmittance_view = clustered
         .atmosphere_transmittance
         .map_or(&sys.white_2d, |id| views.get_texture_view(id));
+
+    if downlevel {
+        let light_metadata =
+            keyed_screen_buffer_binding(views, clustered.light_metadata, &sys.light_metadata);
+        let light_storage =
+            keyed_screen_buffer_binding(views, clustered.lights, &sys.light_storage);
+        let atmosphere_bake_params = keyed_screen_buffer_binding(
+            views,
+            clustered.atmosphere_bake_params,
+            &sys.atmosphere_bake_params,
+        );
+        let shadow_raw_sampler = sampler_registry.get_common(CommonSampler::NearestClamp);
+        let layout = &sys.screen_layout;
+        let mut key = BindGroupKey::with_capacities(layout.id(), 12, 22);
+        key.push_resource_entry(0, transmission_view.id());
+        key.push_resource_entry(1, sys.screen_sampler.id());
+        key.push_resource_entry(2, ssao_view.id());
+        key.push_resource_entry(3, shadow_view.id());
+        key.push_resource_entry(5, sys.shadow_compare_sampler.id());
+        light_metadata.push_key_entry(&mut key, 6);
+        light_storage.push_key_entry(&mut key, 7);
+        key.push_resource_entry(11, atmosphere_transmittance_view.id());
+        atmosphere_bake_params.push_key_entry(&mut key, 12);
+        key.push_resource_entry(13, sys.blue_noise.id());
+        key.push_resource_entry(14, sys.blue_noise_sampler.id());
+        key.push_resource_entry(16, common_sampler_resource_id(CommonSampler::NearestClamp));
+        let id = prepared.get_or_create(cache, key, || {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Screen BindGroup (Group 3, downlevel)"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(transmission_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sys.screen_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(ssao_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(shadow_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::Sampler(&sys.shadow_compare_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: light_metadata.into_resource(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: light_storage.into_resource(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 11,
+                        resource: wgpu::BindingResource::TextureView(atmosphere_transmittance_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 12,
+                        resource: atmosphere_bake_params.into_resource(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 13,
+                        resource: wgpu::BindingResource::TextureView(&sys.blue_noise),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 14,
+                        resource: wgpu::BindingResource::Sampler(&sys.blue_noise_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 16,
+                        resource: wgpu::BindingResource::Sampler(shadow_raw_sampler),
+                    },
+                ],
+            })
+        });
+        #[cfg(debug_assertions)]
+        views
+            .logical_access_validation
+            .register_prepared_bind_group_dependencies(id, logical_dependencies);
+        return id;
+    }
+
+    let shadow_cube_view = shadow_cube_input.map_or_else(
+        || {
+            sys.depth_cube_array
+                .as_ref()
+                .expect("the full tier always creates the cube-array shadow fallback")
+        },
+        |id| {
+            views
+                .get_sub_view(id, &cube_key)
+                .expect("Group 3 cube-array shadow view must exist")
+        },
+    );
 
     let layout = if use_clustered_layout {
         &sys.screen_layout_clustered

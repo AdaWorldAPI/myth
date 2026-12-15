@@ -467,6 +467,9 @@ pub struct GpuImage {
 }
 
 impl GpuImage {
+    /// Full-tier allocation (tests); production paths use
+    /// [`Self::new_for_tier`].
+    #[cfg(test)]
     pub(crate) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -474,6 +477,30 @@ impl GpuImage {
         spec: GpuImageSpec,
         image_version: u32,
         image_identity: u64,
+    ) -> Self {
+        Self::new_for_tier(
+            device,
+            queue,
+            image,
+            spec,
+            image_version,
+            image_identity,
+            false,
+        )
+    }
+
+    /// Like [`Self::new`]. On the `downlevel` tier the texture declares its
+    /// binding dimension at creation: WebGL2 lacks
+    /// ARBITRARY_BINDING_VIEW_DIMENSIONS, so a six-layer cube would otherwise
+    /// default to a D2Array binding. The full tier never sets it.
+    pub(crate) fn new_for_tier(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        image: &Image,
+        spec: GpuImageSpec,
+        image_version: u32,
+        image_identity: u64,
+        downlevel: bool,
     ) -> Self {
         #[cfg(feature = "rdg_bench_support")]
         let create_started = asset_texture_bench_start();
@@ -486,7 +513,7 @@ impl GpuImage {
             format: spec.format,
             usage: spec.usage,
             view_formats: &[],
-            texture_binding_view_dimension: None,
+            texture_binding_view_dimension: downlevel.then_some(spec.view_dimension),
         });
 
         #[cfg(feature = "rdg_bench_support")]

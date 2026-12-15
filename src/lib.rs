@@ -208,7 +208,8 @@ pub mod render {
             FrameReadbackRequestId,
         };
         pub use myth_render::core::{
-            GpuDrivenCapabilities, GpuDrivenTier, ResourceManager, WgpuContext,
+            GpuDrivenCapabilities, GpuDrivenTier, RenderTier, RenderTierCapabilities,
+            ResourceManager, WgpuContext,
         };
         pub use myth_render::core::{ReadbackError, ReadbackFrame, ReadbackStream};
     }
@@ -394,6 +395,7 @@ pub use myth_render::{
     GaussianWorksetStats,
 };
 pub use myth_render::{GpuDrivenCapabilities, GpuDrivenMode, GpuDrivenTier};
+pub use myth_render::{RenderTier, RenderTierCapabilities};
 
 // Scene
 pub use myth_core::{NodeHandle, Transform};

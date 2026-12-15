@@ -320,9 +320,16 @@ pub(crate) struct GpuResourceStore {
     /// At most the newest content generation for one physical allocation is
     /// retained before ownership moves into GraphStorage.
     pending_mipmap_indices: FxHashMap<PhysicalImageId, usize>,
+    /// Downlevel (WebGL2) tier: asset textures declare their binding
+    /// dimension at creation.
+    downlevel: bool,
 }
 
 impl GpuResourceStore {
+    pub(super) fn set_downlevel(&mut self, downlevel: bool) {
+        self.downlevel = downlevel;
+    }
+
     #[must_use]
     pub(super) fn new(
         gpu_buffers: slotmap::SlotMap<GpuBufferHandle, GpuBuffer>,
@@ -348,6 +355,7 @@ impl GpuResourceStore {
             hinted_buffer_write_hits: 0,
             pending_mipmap_requests: Vec::new(),
             pending_mipmap_indices: FxHashMap::default(),
+            downlevel: false,
         }
     }
 
@@ -823,13 +831,14 @@ impl GpuResourceStore {
                 } else if self.physical_state_for_spec(candidate.key.spec).is_some() {
                     (None, false)
                 } else {
-                    let mut unpublished = GpuImage::new(
+                    let mut unpublished = GpuImage::new_for_tier(
                         device,
                         queue,
                         image,
                         candidate.key.spec,
                         candidate.key.image_version,
                         candidate.key.image_identity,
+                        self.downlevel,
                     );
                     unpublished.last_used_frame = frame_index;
                     let private_index = batch.private_images.len();
@@ -1089,8 +1098,15 @@ impl GpuResourceStore {
             let physical_id = if let Some(physical_id) = pooled {
                 physical_id
             } else {
-                let mut gpu_image =
-                    GpuImage::new(device, queue, image, spec, image_version, image_identity);
+                let mut gpu_image = GpuImage::new_for_tier(
+                    device,
+                    queue,
+                    image,
+                    spec,
+                    image_version,
+                    image_identity,
+                    self.downlevel,
+                );
                 gpu_image.last_used_frame = frame_index;
                 let physical_id = self.physical_images.insert(PhysicalImageEntry {
                     spec,

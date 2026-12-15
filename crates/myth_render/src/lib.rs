@@ -44,7 +44,10 @@ pub(crate) mod test_support;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use core::context::{PreparedWindowSurface, WindowSurfaceFactory};
-pub use core::{GpuDrivenCapabilities, GpuDrivenTier};
+pub use core::{
+    DOWNLEVEL_MAX_DIRECTIONAL_LIGHTS, DOWNLEVEL_MAX_LOCAL_LIGHTS, GpuDrivenCapabilities,
+    GpuDrivenTier, RenderTier, RenderTierCapabilities,
+};
 #[cfg(feature = "3dgs")]
 pub use graph::passes::GaussianShadowProjectionCacheStats;
 #[cfg(all(

@@ -74,6 +74,8 @@ pub use bind_group_store::{
 };
 pub(crate) use bind_group_store::{BindGroupStore, ObjectBindGroupKey, RigidObjectBindGroupL0Key};
 pub(crate) use binding::GlobalStatePhysicalFailure;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) use binding::downlevel_global_binding_wgsl;
 pub(crate) use environment_store::EnvironmentStore;
 pub(crate) use internal_texture_registry::InternalTextureRegistry;
 #[cfg(feature = "rdg_bench_support")]
@@ -98,6 +100,9 @@ pub(crate) use resource_store::{
 };
 pub use sampler_registry::{CommonSampler, SamplerRegistry};
 pub use system_textures::SystemTextures;
+pub use system_textures::{
+    downlevel_local_light_uniform_size, downlevel_screen_bind_group_layout_entries,
+};
 pub use tracked::Tracked;
 
 static NEXT_GPU_RESOURCE_ID: AtomicU64 = AtomicU64::new(1);
@@ -153,8 +158,48 @@ pub struct ResourceManager {
 impl ResourceManager {
     #[must_use]
     #[allow(clippy::too_many_lines)]
+    /// Creates a resource manager for the full (WebGPU / native) render tier.
+    ///
+    /// The tier is not inferred from the device: a `wgpu::Device` does not
+    /// expose the downlevel flags that decide it. Devices that may be
+    /// downlevel (WebGL2, GLES without cube arrays, ...) must use
+    /// [`Self::new_for_tier`] with the context's
+    /// [`RenderTierCapabilities`](crate::core::RenderTierCapabilities), as the
+    /// renderer does.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, anisotropy_clamp: u16) -> Self {
-        Self::with_model_allocator(device, queue, anisotropy_clamp, ModelBufferAllocator::new())
+        Self::with_model_allocator(
+            device,
+            queue,
+            anisotropy_clamp,
+            ModelBufferAllocator::new(),
+            false,
+        )
+    }
+
+    /// Creates a resource manager whose system resources and Group 0/3
+    /// interfaces match the given render tier.
+    #[must_use]
+    pub fn new_for_tier(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        anisotropy_clamp: u16,
+        tier: &crate::core::RenderTierCapabilities,
+    ) -> Self {
+        Self::with_model_allocator(
+            device,
+            queue,
+            anisotropy_clamp,
+            ModelBufferAllocator::new(),
+            tier.is_downlevel(),
+        )
+    }
+
+    /// Whether this manager builds downlevel (WebGL2) resources and
+    /// interfaces.
+    #[inline]
+    #[must_use]
+    pub fn is_downlevel(&self) -> bool {
+        self.system_textures.downlevel
     }
 
     #[cfg(test)]
@@ -169,6 +214,7 @@ impl ResourceManager {
             queue,
             anisotropy_clamp,
             ModelBufferAllocator::new_for_test(initial_capacity),
+            false,
         )
     }
 
@@ -177,6 +223,7 @@ impl ResourceManager {
         queue: wgpu::Queue,
         anisotropy_clamp: u16,
         mut model_allocator: ModelBufferAllocator,
+        downlevel: bool,
     ) -> Self {
         let mut gpu_buffers = slotmap::SlotMap::with_key();
         let mut buffer_index = rustc_hash::FxHashMap::default();
@@ -187,15 +234,17 @@ impl ResourceManager {
         // public allocator usable until the caller explicitly flushes it.
         model_allocator.reset();
 
-        let system_textures = SystemTextures::new(&device, &queue);
+        let system_textures = SystemTextures::new_for_tier(&device, &queue, downlevel);
 
         let sampler_registry = SamplerRegistry::new(&device, anisotropy_clamp);
+        let mut resources = GpuResourceStore::new(gpu_buffers, buffer_index);
+        resources.set_downlevel(downlevel);
 
         Self {
             device,
             queue,
             frame_index: 0,
-            resources: GpuResourceStore::new(gpu_buffers, buffer_index),
+            resources,
             bind_groups: BindGroupStore::default(),
             environments: EnvironmentStore::default(),
             internal_textures: InternalTextureRegistry::default(),

@@ -260,7 +260,7 @@ wasm-bindgen-futures = { workspace = true }
 console_error_panic_hook = { workspace = true }
 console_log = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync", "rt", "time"] }
-wgpu = { workspace = true, features = ["webgpu", "fragile-send-sync-non-atomic-wasm"] }
+wgpu = { workspace = true, features = ["webgpu", "webgl", "fragile-send-sync-non-atomic-wasm"] }
 web-sys = { workspace = true, features = ["Window", "Document", "Element", "EventTarget", "DomTokenList", "HtmlCanvasElement", "Location", "UrlSearchParams"] }
 
 [[bench]]

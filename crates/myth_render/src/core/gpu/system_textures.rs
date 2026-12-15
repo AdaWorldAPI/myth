@@ -33,6 +33,7 @@
 //! `ScreenBindGroupInfo` and `ResourceManager`.
 
 use super::Tracked;
+use crate::core::context::DOWNLEVEL_MAX_LOCAL_LIGHTS;
 use myth_resources::uniforms::{
     ClusterRecord, ClusteredLightingParams, GpuLightStorage, LightBufferMetadata,
 };
@@ -87,13 +88,20 @@ pub struct SystemTextures {
     /// Packed isotropic GGX LTC matrices and amplitudes (64 KiB).
     /// A uniform preserves the sampled-texture budget of existing materials and
     /// keeps GPU-only lights independent of CPU feature detection.
+    ///
+    /// Created on every tier but never bound on the downlevel tier, whose
+    /// 16 KiB uniform limit cannot bind it; rect-area lights are deferred
+    /// there.
     pub ltc_table: Tracked<wgpu::Buffer>,
 
     /// 1×1 Depth32Float D2Array — shadow map fallback.
     pub depth_d2array: Tracked<wgpu::TextureView>,
 
     /// 1×1×6 Depth32Float CubeArray — point shadow map fallback.
-    pub depth_cube_array: Tracked<wgpu::TextureView>,
+    ///
+    /// `None` on the downlevel tier (no cube-array textures); point-light
+    /// shadows are deferred there.
+    pub depth_cube_array: Option<Tracked<wgpu::TextureView>>,
 
     /// Default clustered-lighting parameters used when the scene pass has no
     /// active cluster buffers wired.
@@ -103,6 +111,10 @@ pub struct SystemTextures {
     pub light_metadata: Tracked<wgpu::Buffer>,
 
     /// Default scene-light storage buffer containing a single inert light.
+    ///
+    /// On the downlevel tier this is a `UNIFORM` buffer holding
+    /// [`DOWNLEVEL_MAX_LOCAL_LIGHTS`] inert lights, matching the
+    /// `array<Struct_lights, N>` uniform declaration of the downlevel layout.
     pub light_storage: Tracked<wgpu::Buffer>,
 
     /// Default atmospheric bake parameters used when no procedural sky is bound.
@@ -116,10 +128,19 @@ pub struct SystemTextures {
 
     // ─── Screen BindGroup Infrastructure (Group 3) ─────────────────
     /// `BindGroupLayout` for the base Group 3 screen-space resources.
+    ///
+    /// On the downlevel tier this is the downlevel layout (see
+    /// [`downlevel_screen_bind_group_layout_entries`]).
     pub screen_layout: Tracked<wgpu::BindGroupLayout>,
 
     /// `BindGroupLayout` for clustered Group 3 pipelines.
+    ///
+    /// Clustered shading is never selected on the downlevel tier; there this
+    /// field aliases [`Self::screen_layout`] so no storage layout is created.
     pub screen_layout_clustered: Tracked<wgpu::BindGroupLayout>,
+
+    /// Whether these resources were built for the downlevel (WebGL2) tier.
+    pub downlevel: bool,
 
     /// Linear-clamp sampler shared by transmission / SSAO sampling.
     pub screen_sampler: Tracked<wgpu::Sampler>,
@@ -139,30 +160,63 @@ impl SystemTextures {
     /// remain tiny.
     #[must_use]
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self::new_for_tier(device, queue, false)
+    }
+
+    /// Creates the system textures for the full tier (`downlevel == false`,
+    /// identical to [`Self::new`]) or for the downlevel (WebGL2) tier.
+    ///
+    /// The downlevel variant creates no cube-array texture view and no
+    /// storage-buffer layout, and never binds the 64 KiB LTC uniform (the
+    /// buffer itself is still created); its Group 3 layout binds local
+    /// lights as a capped uniform array. Textures bound with a dimension other
+    /// than their default (the black cube and the D2Array depth fallback)
+    /// declare `texture_binding_view_dimension`, which devices without
+    /// `ARBITRARY_BINDING_VIEW_DIMENSIONS` require.
+    #[must_use]
+    pub fn new_for_tier(device: &wgpu::Device, queue: &wgpu::Queue, downlevel: bool) -> Self {
         // ── Data-Semantic Textures ─────────────────────────────────────
 
         let white_2d = create_1x1_rgba8(device, queue, [255, 255, 255, 255], "sys_white_2d");
         let black_2d = create_1x1_rgba8(device, queue, [0, 0, 0, 255], "sys_black_2d");
         let transparent_2d = create_1x1_rgba8(device, queue, [0, 0, 0, 0], "sys_transparent_2d");
         let normal_2d = create_1x1_rgba8(device, queue, [128, 128, 255, 255], "sys_normal_2d");
-        let black_cube = create_1x1_cube(device, queue, [0, 0, 0, 255], "sys_black_cube");
+        let black_cube =
+            create_1x1_cube(device, queue, [0, 0, 0, 255], "sys_black_cube", downlevel);
         let white_r8 = create_1x1_r8(device, queue, 255, "sys_white_r8");
         let black_hdr = create_1x1_hdr(device, "sys_black_hdr");
         let blue_noise = create_blue_noise_texture(device, queue);
         let ltc_table = create_ltc_table(device, queue);
-        let depth_d2array = create_1x1_depth_d2array(device, "sys_depth_d2array");
-        let depth_cube_array = create_1x1_depth_cube_array(device, "sys_depth_cube_array");
+        let depth_d2array = create_1x1_depth_d2array(device, "sys_depth_d2array", downlevel);
+        let depth_cube_array =
+            (!downlevel).then(|| create_1x1_depth_cube_array(device, "sys_depth_cube_array"));
         let clustered_params = create_default_clustered_params(device, queue);
         let light_metadata = create_default_light_metadata(device, queue);
-        let light_storage = create_default_light_storage(device, queue);
+        let light_storage = if downlevel {
+            create_downlevel_light_uniform(device, queue)
+        } else {
+            create_default_light_storage(device, queue)
+        };
         let atmosphere_bake_params = create_default_atmosphere_bake_params(device, queue);
         let clustered_records = create_default_clustered_records(device, queue);
         let clustered_light_indices = create_default_clustered_light_indices(device, queue);
 
         // ── Group 3 Layout ─────────────────────────────────────────────
 
-        let screen_layout = create_screen_bind_group_layout(device, false);
-        let screen_layout_clustered = create_screen_bind_group_layout(device, true);
+        let (screen_layout, screen_layout_clustered) = if downlevel {
+            let layout = Tracked::new(device.create_bind_group_layout(
+                &wgpu::BindGroupLayoutDescriptor {
+                    label: Some("Screen/Transient Downlevel Layout (Group 3)"),
+                    entries: &downlevel_screen_bind_group_layout_entries(),
+                },
+            ));
+            (layout.clone(), layout)
+        } else {
+            (
+                create_screen_bind_group_layout(device, false),
+                create_screen_bind_group_layout(device, true),
+            )
+        };
 
         // ── Samplers ───────────────────────────────────────────────────
 
@@ -219,6 +273,7 @@ impl SystemTextures {
             clustered_light_indices,
             screen_layout,
             screen_layout_clustered,
+            downlevel,
             screen_sampler,
             shadow_compare_sampler,
             blue_noise_sampler,
@@ -416,6 +471,40 @@ fn screen_bind_group_layout_entries(clustered: bool) -> Vec<wgpu::BindGroupLayou
     entries
 }
 
+/// Byte size of the downlevel local-light uniform array
+/// (`array<Struct_lights, DOWNLEVEL_MAX_LOCAL_LIGHTS>`).
+#[must_use]
+pub fn downlevel_local_light_uniform_size() -> u64 {
+    (DOWNLEVEL_MAX_LOCAL_LIGHTS * std::mem::size_of::<GpuLightStorage>()) as u64
+}
+
+/// Group 3 layout for the downlevel (WebGL2) tier.
+///
+/// Identical binding numbers to the full layout so shared shader modules keep
+/// their declarations, except:
+/// - binding 4 (point-shadow `CubeArray`) is absent: no cube-array textures;
+/// - binding 7 (local lights) is a uniform `array<Struct_lights, 32>`
+///   instead of a read-only storage buffer;
+/// - bindings 8-10 (clustered lighting) are absent: never clustered;
+/// - binding 15 (64 KiB LTC table) is absent: rect-area lights are deferred.
+#[must_use]
+pub fn downlevel_screen_bind_group_layout_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
+    screen_bind_group_layout_entries(false)
+        .into_iter()
+        .filter(|entry| !matches!(entry.binding, 4 | 15))
+        .map(|mut entry| {
+            if entry.binding == 7 {
+                entry.ty = wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(downlevel_local_light_uniform_size()),
+                };
+            }
+            entry
+        })
+        .collect()
+}
+
 fn blue_noise_view_dimension() -> wgpu::TextureViewDimension {
     if cfg!(feature = "advanced_noise") {
         wgpu::TextureViewDimension::D2Array
@@ -516,6 +605,73 @@ mod screen_layout_tests {
                 limits.max_sampled_textures_per_shader_stage as usize - textures - 1;
             assert!(samplers + 1 + material_maps <= limits.max_samplers_per_shader_stage as usize);
         }
+    }
+}
+
+#[cfg(test)]
+mod downlevel_screen_layout_tests {
+    use super::{
+        downlevel_local_light_uniform_size, downlevel_screen_bind_group_layout_entries,
+        screen_bind_group_layout_entries,
+    };
+
+    #[test]
+    fn downlevel_layout_fits_webgl2_limits() {
+        let limits = wgpu::Limits::downlevel_webgl2_defaults();
+        let entries = downlevel_screen_bind_group_layout_entries();
+        let bindings: Vec<u32> = entries.iter().map(|entry| entry.binding).collect();
+        assert_eq!(bindings, [0, 1, 2, 3, 5, 6, 7, 11, 12, 13, 14, 16]);
+
+        let mut uniform_count = 0;
+        for entry in &entries {
+            assert!(!entry.visibility.contains(wgpu::ShaderStages::COMPUTE));
+            match entry.ty {
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { .. },
+                    ..
+                } => panic!("binding {} is a storage buffer", entry.binding),
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    min_binding_size,
+                    ..
+                } => {
+                    uniform_count += 1;
+                    if let Some(size) = min_binding_size {
+                        assert!(size.get() <= limits.max_uniform_buffer_binding_size);
+                    }
+                }
+                wgpu::BindingType::Texture { view_dimension, .. } => {
+                    assert_ne!(view_dimension, wgpu::TextureViewDimension::CubeArray);
+                }
+                _ => {}
+            }
+        }
+        assert!(uniform_count <= limits.max_uniform_buffers_per_shader_stage);
+        let local_lights = entries.iter().find(|entry| entry.binding == 7).unwrap();
+        assert_eq!(
+            local_lights.ty,
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(downlevel_local_light_uniform_size()),
+            }
+        );
+    }
+
+    #[test]
+    fn full_layout_is_unchanged_by_the_downlevel_variant() {
+        let full = screen_bind_group_layout_entries(false);
+        assert_eq!(full.len(), 14);
+        assert!(full.iter().any(|entry| entry.binding == 4));
+        assert!(full.iter().any(|entry| entry.binding == 15));
+        let lights = full.iter().find(|entry| entry.binding == 7).unwrap();
+        assert!(matches!(
+            lights.ty,
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                ..
+            }
+        ));
     }
 }
 
@@ -657,6 +813,7 @@ fn create_1x1_cube(
     queue: &wgpu::Queue,
     color: [u8; 4],
     label: &str,
+    downlevel: bool,
 ) -> Tracked<wgpu::TextureView> {
     let size = wgpu::Extent3d {
         width: 1,
@@ -672,7 +829,8 @@ fn create_1x1_cube(
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
-        texture_binding_view_dimension: None,
+        // Six layers default to D2Array; GL needs the Cube binding declared.
+        texture_binding_view_dimension: downlevel.then_some(wgpu::TextureViewDimension::Cube),
     });
     // 1×1 pixel × 4 bytes × 6 faces
     let mut data = [0u8; 24];
@@ -813,6 +971,24 @@ fn create_default_light_storage(
     buffer
 }
 
+/// Downlevel default local-light uniform: a full
+/// `array<Struct_lights, DOWNLEVEL_MAX_LOCAL_LIGHTS>` of inert lights, so the
+/// binding always satisfies the layout's `min_binding_size`.
+fn create_downlevel_light_uniform(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> Tracked<wgpu::Buffer> {
+    let lights = vec![GpuLightStorage::default(); DOWNLEVEL_MAX_LOCAL_LIGHTS];
+    let buffer = Tracked::new(device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("sys_light_uniform_downlevel"),
+        size: downlevel_local_light_uniform_size(),
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    }));
+    queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&lights));
+    buffer
+}
+
 fn create_default_atmosphere_bake_params(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -857,7 +1033,11 @@ fn create_default_clustered_light_indices(
 }
 
 /// Depth32Float 1×1 D2Array fallback for shadow-less frames.
-fn create_1x1_depth_d2array(device: &wgpu::Device, label: &str) -> Tracked<wgpu::TextureView> {
+fn create_1x1_depth_d2array(
+    device: &wgpu::Device,
+    label: &str,
+    downlevel: bool,
+) -> Tracked<wgpu::TextureView> {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -871,7 +1051,8 @@ fn create_1x1_depth_d2array(device: &wgpu::Device, label: &str) -> Tracked<wgpu:
         format: wgpu::TextureFormat::Depth32Float,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
-        texture_binding_view_dimension: None,
+        // One layer defaults to D2; GL needs the D2Array binding declared.
+        texture_binding_view_dimension: downlevel.then_some(wgpu::TextureViewDimension::D2Array),
     });
     Tracked::new(texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),

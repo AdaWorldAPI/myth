@@ -115,6 +115,9 @@ fn evaluate_rect_area_light(
     reflected_light: ptr<function, ReflectedLight>,
     receive_shadows: bool,
 ) {
+    $$ if MYTH_DOWNLEVEL is defined
+    // Downlevel (WebGL2): rect-area lights need the LTC table; not rendered.
+    $$ else
     var sample = get_rect_area_sample(light, geometry.position);
     $$ if HAS_SHADOWS and RECEIVE_SHADOWS
     if (sample.visible && receive_shadows && light.point_shadow_index >= 0) {
@@ -126,4 +129,5 @@ fn evaluate_rect_area_light(
     if (sample.visible) {
         RE_RectArea(sample, geometry, material, reflected_light);
     }
+    $$ endif
 }

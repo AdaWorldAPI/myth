@@ -23,6 +23,7 @@ use rustc_hash::FxHashMap;
 #[cfg(test)]
 use smallvec::SmallVec;
 use std::collections::hash_map::Entry;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::core::gpu::Tracked;
@@ -40,7 +41,7 @@ use super::capacity::{
     shrink_vec_by_family_ratio, vec_footprint,
 };
 use super::core::TextureNodeId;
-use super::extracted::{ExtractedScene, SceneFeatures};
+use super::extracted::{DownlevelSkip, ExtractedScene, SceneFeatures};
 use super::gpu_driven_policy::GpuDrivenFamilyMask;
 use super::material_plan::{MaterialFrameId, MaterialPlanResolver};
 use super::render_state::RenderState;
@@ -2174,6 +2175,20 @@ impl RenderFrame {
         }
     }
 
+    /// Configure the extracted scene's GPU-facing light buffers for the
+    /// downlevel (WebGL2) tier: fixed-size uniform arrays instead of
+    /// storage buffers. Called for the renderer's primary frame and for every
+    /// additional view state it creates.
+    pub(crate) fn set_downlevel_tier(&mut self, downlevel: bool) {
+        self.extracted_scene.set_downlevel_tier(downlevel);
+    }
+
+    /// Share one renderer's once-only downlevel report mask with this frame.
+    pub(crate) fn share_downlevel_reports(&mut self, from: &Self) {
+        let reports = Arc::clone(from.extracted_scene.downlevel_reports());
+        self.extracted_scene.share_downlevel_reports(&reports);
+    }
+
     /// Returns a reference to the render state.
     #[inline]
     pub fn render_state(&self) -> &RenderState {
@@ -2413,6 +2428,13 @@ impl RenderFrame {
         // GPU light producers are attached after extraction, so a zero CPU
         // light count must not override an explicitly enabled cluster policy.
         if clustered_shading.is_enabled(active_local_light_count) {
+            // Clustered lighting needs compute and storage buffers; the
+            // downlevel tier keeps the forward light loop.
+            if self.extracted_scene.is_downlevel_tier() {
+                self.extracted_scene
+                    .report_downlevel_skip(DownlevelSkip::ClusteredLighting);
+                return;
+            }
             self.extracted_scene
                 .scene_variants
                 .insert(SceneFeatures::USE_CLUSTERED_SHADING);
@@ -2461,8 +2483,15 @@ impl RenderFrame {
         area_shadow_ids.sort_unstable();
         area_shadow_ids.truncate(shadow_utils::MAX_AREA_SHADOW_LIGHTS);
 
+        // Downlevel (WebGL2): cube shadows need cube-array textures. Point and
+        // rect-area lights stay lit but unshadowed; reported once.
+        let skip_cube_shadows = extracted_scene.is_downlevel_tier();
         for (light_buffer_index, light) in extracted_scene.lights.iter().enumerate() {
             if !light.cast_shadows {
+                continue;
+            }
+            if skip_cube_shadows && light.uses_cube_shadow() {
+                extracted_scene.report_downlevel_skip(DownlevelSkip::PointLightShadows);
                 continue;
             }
             let shadow_cfg = light.effective_shadow_config();

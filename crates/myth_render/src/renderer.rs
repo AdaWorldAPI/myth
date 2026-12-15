@@ -92,8 +92,8 @@ use myth_scene::camera::{Frustum, RenderCamera};
 
 use crate::core::frame_readback::FrameReadbackQueue;
 use crate::core::{
-    FrameReadback, FrameReadbackError, FrameReadbackRequestId, GpuDrivenCapabilities,
-    ResourceManager, WgpuContext,
+    FrameReadback, FrameReadbackError, FrameReadbackRequestId, GpuDrivenCapabilities, RenderTier,
+    RenderTierCapabilities, ResourceManager, WgpuContext,
 };
 use crate::graph::extracted::SceneFeatures;
 #[cfg(feature = "3dgs")]
@@ -538,6 +538,17 @@ impl Default for DormantViewState {
 }
 
 impl DormantViewState {
+    /// A fresh view state whose frame matches the renderer's tier. On the
+    /// downlevel tier its extracted light buffers must be the fixed-size
+    /// uniform arrays the downlevel Group 0 / Group 3 layouts bind.
+    fn for_tier(active: &RenderFrame, downlevel: bool) -> Self {
+        let mut state = Self::default();
+        state.frame.set_downlevel_tier(downlevel);
+        // Downlevel skips stay reported once per renderer, not per view.
+        state.frame.share_downlevel_reports(active);
+        state
+    }
+
     fn swap_active(&mut self, state: &mut RendererState) {
         std::mem::swap(&mut self.frame, &mut state.render_frame);
         std::mem::swap(&mut self.active_views, &mut state.render_lists.active_views);
@@ -986,7 +997,10 @@ impl RendererState {
     fn activate_view(&mut self, view_key: u128) {
         if self.active_view != Some(view_key) {
             if let Some(previous) = self.active_view {
-                let mut next = self.dormant_views.remove(&view_key).unwrap_or_default();
+                let downlevel = self.wgpu_ctx.render_tier().is_downlevel();
+                let mut next = self.dormant_views.remove(&view_key).unwrap_or_else(|| {
+                    Box::new(DormantViewState::for_tier(&self.render_frame, downlevel))
+                });
                 next.swap_active(self);
                 next.last_used_frame = self.resource_manager.frame_index();
                 self.dormant_views.insert(previous, next);
@@ -1007,7 +1021,10 @@ impl RendererState {
             .is_some_and(|old| !old.same_namespace(assets));
         let rebind = current.is_some() && committed_scene.is_some_and(|old| old != scene_id);
         if rebind || new_namespace {
-            let mut displaced = Box::<DormantViewState>::default();
+            let mut displaced = Box::new(DormantViewState::for_tier(
+                &self.render_frame,
+                self.wgpu_ctx.render_tier().is_downlevel(),
+            ));
             displaced.swap_active(self);
             if committed_scene.is_some() {
                 let key = self.active_view.expect("explicit view has a domain");
@@ -1132,7 +1149,14 @@ fn render_world_snapshot(
     }
 }
 
-fn max_extracted_light_count(device: &wgpu::Device) -> usize {
+fn max_extracted_light_count(wgpu_ctx: &WgpuContext) -> usize {
+    if wgpu_ctx.render_tier().is_downlevel() {
+        // Downlevel tier: extraction caps each light kind independently to
+        // its uniform array (`ExtractedScene::sort_lights`); no shared
+        // storage-buffer limit applies.
+        return usize::MAX;
+    }
+    let device = &wgpu_ctx.device;
     let max_storage_binding_size = device.limits().max_storage_buffer_binding_size as usize;
     let max_gpu_light_count = max_storage_binding_size / std::mem::size_of::<GpuLightStorage>();
     let max_view_position_count = max_storage_binding_size / std::mem::size_of::<[f32; 4]>();
@@ -1446,16 +1470,19 @@ impl Renderer {
             .checked_add(1)
             .expect("target generation exhausted");
         self.submitted_output = None;
-        let resource_manager = ResourceManager::new(
+        let resource_manager = ResourceManager::new_for_tier(
             wgpu_ctx.device.clone(),
             wgpu_ctx.queue.clone(),
             self.settings.anisotropy_clamp,
+            wgpu_ctx.render_tier(),
         );
 
-        let render_frame = Box::new(RenderFrame::new());
+        let downlevel_tier = wgpu_ctx.render_tier().is_downlevel();
+        let mut render_frame = Box::new(RenderFrame::new());
+        render_frame.set_downlevel_tier(downlevel_tier);
         let global_bind_group_cache = GlobalBindGroupCache::new();
 
-        let shadow_pass = ShadowFeature::new(&wgpu_ctx.device);
+        let shadow_pass = ShadowFeature::new(&wgpu_ctx.device).for_downlevel_tier(downlevel_tier);
         let environment_cache = EnvironmentCacheFeature::new();
         let equirect_to_cube_pass = EquirectToCubeFeature::new();
         let ibl_pass = IblComputeFeature::new();
@@ -1484,7 +1511,7 @@ impl Renderer {
             frame_readback: FrameReadbackQueue::default(),
             resource_manager,
             pipeline_cache,
-            shader_manager: ShaderManager::new(),
+            shader_manager: ShaderManager::new_for_tier(downlevel_tier),
 
             render_frame,
             view_extraction_cache: ViewExtractionCache::default(),
@@ -2060,7 +2087,7 @@ impl Renderer {
             &world.0.scene,
             &camera,
             attempt_time.residency_seconds,
-            max_extracted_light_count(&state.wgpu_ctx.device),
+            max_extracted_light_count(&state.wgpu_ctx),
             self.settings.clustered_shading,
             self.settings.gpu_driven != GpuDrivenMode::Off,
         );
@@ -2806,6 +2833,10 @@ impl Renderer {
             .context
             .as_ref()
             .ok_or(VisualPickError::RendererUnavailable)?;
+        if !state.wgpu_ctx.render_path.supports_post_processing() {
+            // Downlevel tier: Gaussian visual picks are unavailable.
+            return Err(VisualPickError::RendererUnavailable);
+        }
         state.gaussian_splatting_pass.request_visual_pick(
             &state.wgpu_ctx.device,
             physical_pixel,
@@ -2918,9 +2949,21 @@ impl Renderer {
                 }
             }
 
-            // Render path
-            if old.path != self.settings.path {
-                state.wgpu_ctx.render_path = self.settings.path;
+            // Render path. The downlevel tier keeps BasicForward regardless
+            // of the requested path (see `RenderTierCapabilities`).
+            let effective_path = state
+                .wgpu_ctx
+                .render_tier()
+                .effective_render_path(self.settings.path);
+            if old.path != self.settings.path && effective_path != self.settings.path {
+                log::warn!(
+                    "RenderPath {:?} is unavailable on the downlevel render tier; keeping {:?}",
+                    self.settings.path,
+                    effective_path
+                );
+            }
+            if state.wgpu_ctx.render_path != effective_path {
+                state.wgpu_ctx.render_path = effective_path;
                 state.wgpu_ctx.pipeline_settings_version += 1;
                 state.gpu_driven_policy.bump_epoch();
                 #[cfg(feature = "3dgs")]
@@ -2929,7 +2972,7 @@ impl Renderer {
                 {
                     state.gaussian_splatting_pass.invalidate_visual_picks();
                 }
-                log::info!("RenderPath changed to {:?}", self.settings.path);
+                log::info!("RenderPath changed to {effective_path:?}");
             }
 
             // Anisotropy
@@ -3167,6 +3210,60 @@ impl Renderer {
         self.context
             .as_ref()
             .map(|state| state.wgpu_ctx.gpu_driven_capabilities())
+    }
+
+    /// Returns the render-tier capability snapshot (full WebGPU/native tier
+    /// or the downlevel WebGL2 tier), or `None` before initialization.
+    ///
+    /// Each deferred feature has a `supports_*` query on the returned
+    /// [`RenderTierCapabilities`].
+    #[inline]
+    #[must_use]
+    pub fn render_tier_capabilities(&self) -> Option<&RenderTierCapabilities> {
+        self.context
+            .as_ref()
+            .map(|state| state.wgpu_ctx.render_tier())
+    }
+
+    /// Returns the selected [`RenderTier`], or `None` before initialization.
+    #[inline]
+    #[must_use]
+    pub fn render_tier(&self) -> Option<RenderTier> {
+        self.render_tier_capabilities()
+            .map(RenderTierCapabilities::tier)
+    }
+
+    /// Returns the render path actually used for frames, which differs from
+    /// [`render_path`](Self::render_path) on the downlevel tier (always
+    /// `BasicForward`). `None` before initialization.
+    #[inline]
+    #[must_use]
+    pub fn effective_render_path(&self) -> Option<RenderPath> {
+        self.context
+            .as_ref()
+            .map(|state| state.wgpu_ctx.render_path)
+    }
+
+    /// Whether skinned meshes are deformed on the GPU.
+    ///
+    /// `false` before initialization and on the downlevel (WebGL2) tier,
+    /// where skinned meshes draw their rest pose.
+    #[inline]
+    #[must_use]
+    pub fn supports_gpu_skinning(&self) -> bool {
+        self.render_tier_capabilities()
+            .is_some_and(RenderTierCapabilities::supports_gpu_skinning)
+    }
+
+    /// Whether morph targets are applied on the GPU.
+    ///
+    /// `false` before initialization and on the downlevel (WebGL2) tier,
+    /// where morphed meshes draw their base geometry.
+    #[inline]
+    #[must_use]
+    pub fn supports_gpu_morph_targets(&self) -> bool {
+        self.render_tier_capabilities()
+            .is_some_and(RenderTierCapabilities::supports_gpu_morph_targets)
     }
 
     /// Returns a reference to the GPU resource manager.

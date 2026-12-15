@@ -154,9 +154,14 @@ fn evaluate_light_visibility(
         let shadow_pos = geometry.position + receiver_normal * light.shadow_normal_bias;
         var shadow = 1.0;
 
+        $$ if MYTH_DOWNLEVEL is not defined
         if (light.light_type == 1u && light.point_shadow_index >= 0) {
             shadow = sample_filtered_point_shadow(light, shadow_pos, receiver_normal);
         } else if (light.shadow_layer_index >= 0) {
+        $$ else
+        // Downlevel (WebGL2): no cube-array point shadows.
+        if (light.light_type != 1u && light.shadow_layer_index >= 0) {
+        $$ endif
             if (light.light_type == 0u && light.cascade_count > 1u) {
                 let view_pos = u_render_state.view_matrix * vec4<f32>(geometry.position, 1.0);
                 let view_depth = -view_pos.z;

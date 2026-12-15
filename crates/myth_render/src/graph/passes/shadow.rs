@@ -128,6 +128,11 @@ pub struct ShadowFeature {
     uniform_stride: u32,
     /// Cross-frame static Group 0 layout. Created only by a live upload node.
     bind_group_layout: Option<Tracked<wgpu::BindGroupLayout>>,
+    /// Minimum layer count of the 2D shadow atlas. Devices without
+    /// `ARBITRARY_BINDING_VIEW_DIMENSIONS` (WebGL2) fix a texture's binding
+    /// dimension at creation from its layer count, so the downlevel tier keeps
+    /// at least two layers and the atlas is always a `D2Array` binding.
+    min_2d_layers: u32,
 }
 
 impl ShadowFeature {
@@ -139,7 +144,15 @@ impl ShadowFeature {
         Self {
             uniform_stride: stride,
             bind_group_layout: None,
+            min_2d_layers: 1,
         }
+    }
+
+    /// Configure the shadow atlas for the downlevel (WebGL2) tier.
+    #[must_use]
+    pub(crate) fn for_downlevel_tier(mut self, downlevel: bool) -> Self {
+        self.min_2d_layers = if downlevel { 2 } else { 1 };
+        self
     }
 
     fn ensure_bind_group_layout(
@@ -248,6 +261,7 @@ impl ShadowFeature {
 
         let d2_lights = snapshot.d2_lights;
         let cube_lights = snapshot.cube_lights;
+        let min_2d_layers = self.min_2d_layers;
         let (d2_submissions, cube_submissions) = if let Some(submissions) = submissions {
             assert_eq!(
                 submissions.d2.len(),
@@ -314,7 +328,7 @@ impl ShadowFeature {
             let desc = TextureDesc::new(
                 snapshot.shadow_2d_resolution,
                 snapshot.shadow_2d_resolution,
-                d2_lights.len() as u32,
+                (d2_lights.len() as u32).max(min_2d_layers),
                 1,
                 1,
                 wgpu::TextureDimension::D2,
@@ -689,6 +703,7 @@ mod tests {
         ShadowFeature {
             uniform_stride: TEST_STRIDE,
             bind_group_layout: None,
+            min_2d_layers: 1,
         }
     }
 

@@ -91,6 +91,7 @@ use crate::graph::core::{
     SceneBufferMaterializationFailure, SceneBufferSources, SceneDrawPrepareContext, TextureDesc,
     TextureNodeId, TransientPool, ViewResolver,
 };
+use crate::graph::extracted::DownlevelSkip;
 use crate::graph::frame::{RenderFrame, RenderKey, RenderLists, ShadowLightInstance};
 use crate::graph::gpu_driven_policy::{
     GpuDrivenAutoDecision, GpuDrivenAutoDecisionReason, GpuDrivenAutoPolicy, GpuDrivenCoarseGate,
@@ -1369,17 +1370,48 @@ impl<'a> FrameComposer<'a> {
             self.ctx.wgpu_ctx.size(),
         );
         let frame_assets = self.ctx.scene.frame_assets(self.ctx.assets);
+        // Downlevel (WebGL2) render tier: compute passes, storage buffers and
+        // cube-array textures are unavailable. Each deferred feature is gated
+        // below and reported once (see `DownlevelSkip`).
+        let downlevel_tier = self.ctx.wgpu_ctx.render_tier().is_downlevel();
+        // World markers and editor helpers read vertex storage buffers.
+        let has_markers_or_helpers = self
+            .ctx
+            .pass_settings
+            .markers
+            .as_deref()
+            .is_some_and(|batches| !batches.is_empty())
+            || self
+                .ctx
+                .pass_settings
+                .helpers
+                .as_deref()
+                .is_some_and(|batches| !batches.is_empty());
+        if downlevel_tier && has_markers_or_helpers {
+            self.ctx
+                .extracted_scene
+                .report_downlevel_skip(DownlevelSkip::StorageHelpers);
+        }
+        // GPU-produced local lights are storage buffers merged by compute;
+        // a registered hook is never invoked on this tier.
+        if downlevel_tier && self.gpu_local_light_hook.is_some() {
+            self.ctx
+                .extracted_scene
+                .report_downlevel_skip(DownlevelSkip::GpuLocalLightHook);
+        }
         let world_marker_batches = self
             .ctx
             .pass_settings
             .markers
             .as_deref()
+            .filter(|_| !downlevel_tier)
             .map_or(&[][..], Vec::as_slice);
         let helper_batches = self
             .ctx
             .pass_settings
             .helpers
             .as_deref()
+            .filter(|_| !downlevel_tier)
             .map_or(&[][..], Vec::as_slice);
 
         // ━━━ 1. Build CPU-only Logical RDG ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -2326,11 +2358,17 @@ impl<'a> FrameComposer<'a> {
             self.ctx.render_state,
             &self.ctx.camera,
             self.ctx.extracted_scene,
-            self.ctx
-                .wgpu_ctx
-                .device
-                .limits()
-                .max_storage_buffer_binding_size,
+            // Downlevel: clustered lighting never runs, so its storage
+            // capacity is not constrained (or reported) by this device.
+            if downlevel_tier {
+                u64::MAX
+            } else {
+                self.ctx
+                    .wgpu_ctx
+                    .device
+                    .limits()
+                    .max_storage_buffer_binding_size
+            },
             GlobalStateKey::new(self.ctx.render_state.id, self.ctx.extracted_scene.scene_id),
             self.ctx.clustered_lighting_enabled,
             self.ctx.extracted_scene.local_light_count() as u32,
@@ -2496,9 +2534,15 @@ impl<'a> FrameComposer<'a> {
                 self.frame_config.msaa_samples,
             )
         });
+        // Downlevel (WebGL2) tier: the procedural atmosphere, the environment
+        // base-cube conversion and the PMREM/IBL bake are compute passes.
+        // They are never planned; a Procedural background clears to its
+        // colour (black) and lit materials use the ambient fallback written
+        // by `ExtractedScene` (reported once there).
         let procedural_environment_snapshot =
             if let myth_scene::background::BackgroundMode::Procedural(params) =
                 &self.ctx.extracted_scene.background
+                && !downlevel_tier
             {
                 Some(
                     self.ctx
@@ -2550,10 +2594,11 @@ impl<'a> FrameComposer<'a> {
             )
         });
         let has_transmission = self.ctx.render_lists.use_transmission;
-        let has_active_environment = matches!(
-            self.ctx.extracted_scene.background,
-            myth_scene::background::BackgroundMode::Procedural(_)
-        ) || self.ctx.extracted_scene.envvironment.has_env_map();
+        let has_active_environment = !downlevel_tier
+            && (matches!(
+                self.ctx.extracted_scene.background,
+                myth_scene::background::BackgroundMode::Procedural(_)
+            ) || self.ctx.extracted_scene.envvironment.has_env_map());
         // let fxaa_enabled = self.ctx.wgpu_ctx.fxaa_enabled && is_high_fidelity;
         // let taa_enabled = self.ctx.wgpu_ctx.taa_enabled && is_high_fidelity;
 
@@ -3253,6 +3298,7 @@ impl<'a> FrameComposer<'a> {
                         let injected_gpu_lights = self
                             .gpu_local_light_hook
                             .as_mut()
+                            .filter(|_| !downlevel_tier)
                             .and_then(|hook| c.with_group("Inject_GPU_Local_Lights", |c| hook(c)));
                         let clustered_out = self.ctx.clustered_lighting_pass.add_to_graph(
                             c,
@@ -4071,9 +4117,12 @@ impl<'a> FrameComposer<'a> {
                     let scene_lights = c.with_group("Scene_Lighting", |c| {
                         import_scene_lighting(c, self.ctx.extracted_scene)
                     });
+                    // Downlevel (WebGL2): GPU-produced local lights are
+                    // storage buffers merged by a compute pass; never invoked.
                     let injected_gpu_lights = self
                         .gpu_local_light_hook
                         .as_mut()
+                        .filter(|_| !downlevel_tier)
                         .and_then(|hook| c.with_group("Inject_GPU_Local_Lights", |c| hook(c)));
                     let clustered_out = self.ctx.clustered_lighting_pass.add_to_graph(
                         c,

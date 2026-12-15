@@ -35,7 +35,7 @@ use super::capacity::{
     shrink_hash_map_by_family_ratio, shrink_hash_set_by_family_ratio, shrink_vec_by_family_ratio,
     vec_footprint,
 };
-use super::extracted::ExtractedScene;
+use super::extracted::{DownlevelSkip, ExtractedScene};
 use super::frame::{
     DrawPlanKey, DrawPlanStore, ExtractedSourceId, FrameSourceId, PreparedDrawSource,
     PreparedDrawStore, RenderLists,
@@ -394,7 +394,18 @@ impl SceneSourcePrepareStore {
             resource_manager.flush_model_buffers();
         }
 
+        // Downlevel (WebGL2) tier: GPU skinning and morph deformation need
+        // vertex storage buffers. Skinned / morphed meshes draw their rest
+        // geometry; their CPU deformation state (poses, weights, histories)
+        // is left untouched, only its GPU upload and binding are skipped.
+        let skip_gpu_deformation = resource_manager.is_downlevel();
+        if skip_gpu_deformation && !self.skeleton_plan.is_empty() {
+            extracted_scene.report_downlevel_skip(DownlevelSkip::GpuSkinning);
+        }
         for &skeleton_key in &self.skeleton_plan {
+            if skip_gpu_deformation {
+                break;
+            }
             if let Some(current) = skin_poses.get(skeleton_key) {
                 view_poses.prepare_skin(skeleton_key, current);
                 if let Some(buffers) = view_poses.skin_buffers(skeleton_key, current) {
@@ -409,7 +420,10 @@ impl SceneSourcePrepareStore {
             let Some(geometry) = geometry_frames.geometry(recipe.geometry) else {
                 continue;
             };
-            let has_morph_targets = geometry.asset.has_morph_targets();
+            if skip_gpu_deformation && geometry.asset.has_morph_targets() {
+                extracted_scene.report_downlevel_skip(DownlevelSkip::GpuMorphTargets);
+            }
+            let has_morph_targets = !skip_gpu_deformation && geometry.asset.has_morph_targets();
             if has_morph_targets {
                 let Some(morph) = extracted_scene
                     .render_item(recipe.extracted_source.index())
@@ -423,7 +437,8 @@ impl SceneSourcePrepareStore {
                 }
                 view_poses.prepare_morph(recipe.node_handle, morph);
             }
-            let skin_buffers = if let Some(key) = recipe.skeleton {
+            let skin_buffers = if let Some(key) = recipe.skeleton.filter(|_| !skip_gpu_deformation)
+            {
                 let Some(buffers) = skin_poses
                     .get(key)
                     .and_then(|pose| view_poses.skin_buffers(key, pose))
