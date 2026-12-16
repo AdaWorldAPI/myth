@@ -86,8 +86,8 @@
             <p class="note">
                 Camera frames and model files stay in this page; nothing is uploaded.
                 Each model is checked against its pinned SHA-256 before use.
-                Inference runs on this page's main thread, so the view updates
-                once per processed frame.
+                Inference runs in a web worker; the view shows each processed
+                frame with its result.
             </p>
         </div>
     </div>

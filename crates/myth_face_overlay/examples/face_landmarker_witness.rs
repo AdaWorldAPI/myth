@@ -21,8 +21,8 @@
 //!
 //! On wasm32 the witness runs on the browser camera instead of a still
 //! image, with the landmarker in VIDEO mode (detector on the first frame,
-//! then tracking). The page is `crates/myth_face_overlay/web/index.html`;
-//! build and serve it with
+//! then tracking). The page is `crates/myth_face_overlay/web/index.html`
+//! with its worker script `web/worker.js`; build and serve them with
 //!
 //! ```text
 //! cargo build --release -p myth_face_overlay --features lance-graph \
@@ -39,9 +39,17 @@
 //! by its pinned SHA-256; anything else is refused. Frames and models never
 //! leave the page. `?mirror=0` turns the selfie mirroring off.
 //!
-//! The oracle lane runs on the page's main thread, so each processed frame
-//! blocks the page for the whole landmarker call (hundreds of millions of ns
-//! on the oracle lane); moving inference to a worker is later work.
+//! ## Threads
+//!
+//! The same wasm module runs twice. In the page it owns the camera and the
+//! renderer; in a module worker (`worker.js`) it owns the models and the
+//! landmarker, so inference never blocks the page. The page sends one frame
+//! at a time (RGBA rows, transferred, with its timestamp) and keeps a copy;
+//! the worker answers with the result in [`myth_face_overlay::wire`] format,
+//! and the page draws it over exactly that frame. While a frame is in
+//! flight, newer camera frames are skipped, so the worker always gets the
+//! freshest one. The displayed frame therefore lags the camera by one
+//! landmarker call, and the overlay never drifts from its frame.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -245,17 +253,24 @@ mod native {
 
 #[cfg(target_arch = "wasm32")]
 mod web {
+    //! The browser witness: the page owns the camera and the rendering, a
+    //! module worker running this same wasm owns the models and the
+    //! landmarker. See the crate-level docs of this example.
+
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::Arc;
 
+    use js_sys::{Array, Object, Reflect, Uint8Array};
     use myth::prelude::*;
     use myth_face_landmarker::oracle::{DecodedModels, ModelSet};
     use myth_face_landmarker::{
         ExecutionPolicy, FaceLandmarker, FaceLandmarkerConfig, FaceLandmarkerResult, RunningMode,
+        Timestamp,
     };
     use myth_face_overlay::{
         BlendshapeChannels, BrowserCamera, CameraOptions, FrameDisplay, FrameUpdate,
-        OverlayBuilder, OverlayLayout, OverlayScene, canvas_camera,
+        OverlayBuilder, OverlayLayout, OverlayScene, canvas_camera, rgba_to_rgb, wire,
     };
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
@@ -265,6 +280,8 @@ mod web {
     const SETUP: &str = "witness-setup";
     const STATUS: &str = "witness-status";
     const PICKER: &str = "model-files";
+    /// The worker script, next to the page.
+    const WORKER_SCRIPT: &str = "./worker.js";
 
     fn config() -> FaceLandmarkerConfig {
         let mut c = FaceLandmarkerConfig::float16_v1(ExecutionPolicy::Oracle);
@@ -273,12 +290,219 @@ mod web {
         c
     }
 
-    /// What the asynchronous setup tasks hand to the app. Each status line
-    /// carries its own error, so one task never clears the other's.
+    fn js_message(e: &JsValue) -> String {
+        Reflect::get(e, &JsValue::from_str("message"))
+            .ok()
+            .and_then(|m| m.as_string())
+            .unwrap_or_else(|| format!("{e:?}"))
+    }
+
+    fn get(obj: &JsValue, key: &str) -> JsValue {
+        Reflect::get(obj, &JsValue::from_str(key)).unwrap_or(JsValue::UNDEFINED)
+    }
+
+    fn set(obj: &Object, key: &str, value: &JsValue) {
+        let _ = Reflect::set(obj, &JsValue::from_str(key), value);
+    }
+
+    /// A message object `{ type, ... }`.
+    fn message(kind: &str) -> Object {
+        let m = Object::new();
+        set(&m, "type", &JsValue::from_str(kind));
+        m
+    }
+
+    /// Bytes into a fresh JS buffer (to be transferred, not copied again).
+    fn js_bytes(bytes: &[u8]) -> Uint8Array {
+        Uint8Array::from(bytes)
+    }
+
+    /// Whether this instance runs in a dedicated worker (no `window`).
+    pub fn in_worker() -> bool {
+        js_sys::global()
+            .dyn_into::<web_sys::DedicatedWorkerGlobalScope>()
+            .is_ok()
+    }
+
+    // ------------------------------------------------------------------
+    // Worker side: models and the landmarker.
+    // ------------------------------------------------------------------
+
+    /// Match each offered file to a stage by its pinned SHA-256.
+    fn assign(files: Vec<(String, Vec<u8>)>) -> Result<ModelSet, String> {
+        let c = config();
+        let ids = [
+            &c.detector.identity,
+            &c.landmarks.identity,
+            &c.blendshapes.identity,
+        ];
+        let mut slots: [Option<Vec<u8>>; 3] = [None, None, None];
+        let mut unknown = Vec::new();
+        for (name, bytes) in files {
+            match ids.iter().position(|id| id.verify(&bytes).is_ok()) {
+                Some(i) => slots[i] = Some(bytes),
+                None => unknown.push(name),
+            }
+        }
+        let missing: Vec<&str> = ids
+            .iter()
+            .zip(&slots)
+            .filter(|(_, s)| s.is_none())
+            .map(|(id, _)| id.file_name.as_str())
+            .collect();
+        if !missing.is_empty() {
+            let mut message = format!("missing {}", missing.join(", "));
+            if !unknown.is_empty() {
+                message.push_str("; not a pinned model (SHA-256 differs): ");
+                message.push_str(&unknown.join(", "));
+            }
+            return Err(message);
+        }
+        let [detector, landmarks, blendshapes] = slots;
+        Ok(ModelSet {
+            detector: detector.unwrap_or_default(),
+            landmarks: landmarks.unwrap_or_default(),
+            blendshapes,
+        })
+    }
+
+    /// Decode and prepare once. The landmarker borrows the model bytes for
+    /// the worker's whole life, so both layers are leaked exactly once.
+    fn prepare(set: ModelSet) -> Result<FaceLandmarker<'static>, String> {
+        let set: &'static ModelSet = Box::leak(Box::new(set));
+        let models = DecodedModels::decode(&config(), set).map_err(|e| e.to_string())?;
+        let models: &'static DecodedModels<'static> = Box::leak(Box::new(models));
+        FaceLandmarker::prepare(config(), models).map_err(|e| e.to_string())
+    }
+
+    #[derive(Default)]
+    struct WorkerState {
+        landmarker: Option<FaceLandmarker<'static>>,
+        /// The frame size tracking was built on.
+        size: Option<(usize, usize)>,
+    }
+
+    fn files_of(data: &JsValue) -> Vec<(String, Vec<u8>)> {
+        Array::from(&get(data, "files"))
+            .iter()
+            .map(|f| {
+                let name = get(&f, "name").as_string().unwrap_or_default();
+                (name, Uint8Array::new(&get(&f, "bytes")).to_vec())
+            })
+            .collect()
+    }
+
+    /// One frame: run the landmarker, answer with the encoded result.
+    fn run_frame(state: &mut WorkerState, data: &JsValue) -> Result<Vec<u8>, String> {
+        let landmarker = state.landmarker.as_mut().ok_or("no models prepared")?;
+        let num = |k: &str| {
+            get(data, k)
+                .as_f64()
+                .ok_or_else(|| format!("frame without {k}"))
+        };
+        let (width, height) = (num("width")? as usize, num("height")? as usize);
+        // Nanoseconds since page load stay far below 2^53, exact in f64.
+        let timestamp = Timestamp::from_ns(num("timestamp_ns")? as u64);
+        let rgba = Uint8Array::new(&get(data, "rgba")).to_vec();
+        let frame = rgba_to_rgb(width, height, &rgba).map_err(|e| e.to_string())?;
+        if state.size.is_some_and(|s| s != (width, height)) {
+            // A new resolution: the tracked ROI belongs to the old frames.
+            landmarker.invalidate_tracking();
+        }
+        state.size = Some((width, height));
+        let result = landmarker
+            .detect_for_video(&frame.as_frame(), timestamp)
+            .map_err(|e| e.to_string())?;
+        Ok(wire::encode(&result))
+    }
+
+    /// Install the worker's message handler and announce readiness.
+    pub fn worker_main() {
+        let scope: web_sys::DedicatedWorkerGlobalScope = js_sys::global().unchecked_into();
+        let state = Rc::new(RefCell::new(WorkerState::default()));
+        let reply_scope = scope.clone();
+        let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(
+            move |event: web_sys::MessageEvent| {
+                let data = event.data();
+                let kind = get(&data, "type").as_string().unwrap_or_default();
+                let mut state = state.borrow_mut();
+                let reply = match kind.as_str() {
+                    "models" => {
+                        let m = message("models");
+                        match assign(files_of(&data)).and_then(prepare) {
+                            Ok(lm) => {
+                                let line = format!(
+                                    "ready in the worker, pinned SHA-256 verified. Lane: {}",
+                                    lm.policy()
+                                );
+                                state.landmarker = Some(lm);
+                                state.size = None;
+                                set(&m, "ok", &JsValue::TRUE);
+                                set(&m, "line", &JsValue::from_str(&line));
+                            }
+                            Err(e) => {
+                                set(&m, "ok", &JsValue::FALSE);
+                                set(&m, "line", &JsValue::from_str(&format!("refused. {e}")));
+                            }
+                        }
+                        let _ = reply_scope.post_message(&m);
+                        return;
+                    }
+                    "frame" => run_frame(&mut state, &data),
+                    other => Err(format!("unknown message {other:?}")),
+                };
+                let id = get(&data, "id");
+                match reply {
+                    Ok(bytes) => {
+                        let m = message("result");
+                        set(&m, "id", &id);
+                        let buffer = js_bytes(&bytes).buffer();
+                        set(&m, "bytes", &buffer);
+                        let _ = reply_scope.post_message_with_transfer(&m, &Array::of1(&buffer));
+                    }
+                    Err(e) => {
+                        let m = message("error");
+                        set(&m, "id", &id);
+                        set(&m, "message", &JsValue::from_str(&e));
+                        let _ = reply_scope.post_message(&m);
+                    }
+                }
+            },
+        );
+        scope.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+        // The worker serves until the page closes.
+        on_message.forget();
+        let _ = scope.post_message(&message("ready"));
+    }
+
+    // ------------------------------------------------------------------
+    // Page side: camera, model files, rendering.
+    // ------------------------------------------------------------------
+
+    /// A frame sent to the worker, kept until its result returns so the
+    /// overlay is drawn over exactly that frame.
+    struct InFlight {
+        id: u32,
+        rgba: Vec<u8>,
+        width: u32,
+        height: u32,
+    }
+
+    enum Reply {
+        Result { id: u32, bytes: Vec<u8> },
+        Error { id: u32, message: String },
+    }
+
+    /// What the asynchronous tasks and the worker hand to the app. Each
+    /// status line carries its own error, so one never clears the other.
     #[derive(Default)]
     struct Shared {
         camera: Option<BrowserCamera>,
-        landmarker: Option<FaceLandmarker<'static>>,
+        worker_ready: bool,
+        /// Model files waiting for the worker to be ready.
+        files: Option<Vec<(String, Vec<u8>)>>,
+        models_ready: bool,
+        replies: Vec<Reply>,
         camera_line: String,
         models_line: String,
         changed: bool,
@@ -292,13 +516,6 @@ mod web {
 
     fn element(id: &str) -> Option<web_sys::Element> {
         document()?.get_element_by_id(id)
-    }
-
-    fn js_message(e: &JsValue) -> String {
-        js_sys::Reflect::get(e, &JsValue::from_str("message"))
-            .ok()
-            .and_then(|m| m.as_string())
-            .unwrap_or_else(|| format!("{e:?}"))
     }
 
     fn query(name: &str) -> Option<String> {
@@ -343,62 +560,40 @@ mod web {
         }
     }
 
-    /// Match each offered file to a stage by its pinned SHA-256.
-    fn assign(files: Vec<(String, Vec<u8>)>) -> Result<ModelSet, String> {
-        let c = config();
-        let ids = [
-            &c.detector.identity,
-            &c.landmarks.identity,
-            &c.blendshapes.identity,
-        ];
-        let mut slots: [Option<Vec<u8>>; 3] = [None, None, None];
-        let mut unknown = Vec::new();
+    /// Hand the model files to the worker (now, or once it is ready).
+    fn offer_models(shared: &SharedRef, worker: &web_sys::Worker, files: Vec<(String, Vec<u8>)>) {
+        let ready = shared.borrow().worker_ready;
+        if ready {
+            send_models(shared, worker, &files);
+        } else {
+            update(shared, |s| {
+                s.files = Some(files);
+                s.models_line = "waiting for the worker…".into();
+            });
+        }
+    }
+
+    fn send_models(shared: &SharedRef, worker: &web_sys::Worker, files: &[(String, Vec<u8>)]) {
+        let list = Array::new();
+        let transfer = Array::new();
         for (name, bytes) in files {
-            match ids.iter().position(|id| id.verify(&bytes).is_ok()) {
-                Some(i) => slots[i] = Some(bytes),
-                None => unknown.push(name),
-            }
+            let f = Object::new();
+            set(&f, "name", &JsValue::from_str(name));
+            let buffer = js_bytes(bytes).buffer();
+            set(&f, "bytes", &buffer);
+            list.push(&f);
+            transfer.push(&buffer);
         }
-        let missing: Vec<&str> = ids
-            .iter()
-            .zip(&slots)
-            .filter(|(_, s)| s.is_none())
-            .map(|(id, _)| id.file_name.as_str())
-            .collect();
-        if !missing.is_empty() {
-            let mut message = format!("missing {}", missing.join(", "));
-            if !unknown.is_empty() {
-                message.push_str("; not a pinned model (SHA-256 differs): ");
-                message.push_str(&unknown.join(", "));
-            }
-            return Err(message);
+        let m = message("models");
+        set(&m, "files", &list);
+        match worker.post_message_with_transfer(&m, &transfer) {
+            Ok(()) => update(shared, |s| {
+                s.models_line = "verifying and preparing in the worker…".into();
+            }),
+            Err(e) => update(shared, |s| {
+                s.models_line = format!("not sent to the worker. {}", js_message(&e));
+            }),
         }
-        let [detector, landmarks, blendshapes] = slots;
-        Ok(ModelSet {
-            detector: detector.unwrap_or_default(),
-            landmarks: landmarks.unwrap_or_default(),
-            blendshapes,
-        })
-    }
-
-    /// Decode and prepare once. The landmarker borrows the model bytes for
-    /// the page's whole life, so both layers are leaked exactly once.
-    fn prepare(set: ModelSet) -> Result<FaceLandmarker<'static>, String> {
-        let set: &'static ModelSet = Box::leak(Box::new(set));
-        let models = DecodedModels::decode(&config(), set).map_err(|e| e.to_string())?;
-        let models: &'static DecodedModels<'static> = Box::leak(Box::new(models));
-        FaceLandmarker::prepare(config(), models).map_err(|e| e.to_string())
-    }
-
-    fn finish_models(shared: &SharedRef, files: Vec<(String, Vec<u8>)>) {
-        let prepared = assign(files).and_then(prepare);
-        update(shared, |s| match prepared {
-            Ok(lm) => {
-                s.models_line = format!("ready, pinned SHA-256 verified. Lane: {}", lm.policy());
-                s.landmarker = Some(lm);
-            }
-            Err(e) => s.models_line = format!("refused. {e}"),
-        });
     }
 
     async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
@@ -417,10 +612,10 @@ mod web {
         let buffer = JsFuture::from(buffer)
             .await
             .map_err(|e| format!("{url}: {}", js_message(&e)))?;
-        Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+        Ok(Uint8Array::new(&buffer).to_vec())
     }
 
-    async fn models_from_url(shared: SharedRef, base: String) {
+    async fn models_from_url(shared: SharedRef, worker: web_sys::Worker, base: String) {
         update(&shared, |s| s.models_line = format!("fetching from {base}"));
         let c = config();
         let mut files = Vec::new();
@@ -438,19 +633,20 @@ mod web {
                 }
             }
         }
-        update(&shared, |s| {
-            s.models_line = "verifying and preparing…".into();
-        });
-        finish_models(&shared, files);
+        offer_models(&shared, &worker, files);
     }
 
-    async fn models_from_files(shared: SharedRef, list: web_sys::FileList) {
+    async fn models_from_files(
+        shared: SharedRef,
+        worker: web_sys::Worker,
+        list: web_sys::FileList,
+    ) {
         update(&shared, |s| s.models_line = "reading files…".into());
         let mut files = Vec::new();
         for i in 0..list.length() {
             let Some(file) = list.get(i) else { continue };
             match JsFuture::from(file.array_buffer()).await {
-                Ok(buffer) => files.push((file.name(), js_sys::Uint8Array::new(&buffer).to_vec())),
+                Ok(buffer) => files.push((file.name(), Uint8Array::new(&buffer).to_vec())),
                 Err(e) => {
                     let m = format!("not read. {}: {}", file.name(), js_message(&e));
                     update(&shared, |s| s.models_line = m);
@@ -458,14 +654,11 @@ mod web {
                 }
             }
         }
-        update(&shared, |s| {
-            s.models_line = "verifying and preparing…".into();
-        });
-        finish_models(&shared, files);
+        offer_models(&shared, &worker, files);
     }
 
     /// The file picker: the user selects the three `.tflite` files.
-    fn install_picker(shared: &SharedRef) {
+    fn install_picker(shared: &SharedRef, worker: &web_sys::Worker) {
         let Some(input) =
             element(PICKER).and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
         else {
@@ -477,9 +670,10 @@ mod web {
         let _ = input.remove_attribute("hidden");
         let target = input.clone();
         let shared = shared.clone();
+        let worker = worker.clone();
         let on_change = Closure::<dyn FnMut()>::new(move || {
             if let Some(list) = target.files() {
-                spawn_local(models_from_files(shared.clone(), list));
+                spawn_local(models_from_files(shared.clone(), worker.clone(), list));
             }
         });
         let _ =
@@ -488,14 +682,84 @@ mod web {
         on_change.forget();
     }
 
+    /// Start the worker and route its messages into `shared`.
+    fn start_worker(shared: &SharedRef) -> Result<web_sys::Worker, String> {
+        let options = web_sys::WorkerOptions::new();
+        options.set_type(web_sys::WorkerType::Module);
+        let worker = web_sys::Worker::new_with_options(WORKER_SCRIPT, &options)
+            .map_err(|e| js_message(&e))?;
+        let inbox = shared.clone();
+        let sender = worker.clone();
+        let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(
+            move |event: web_sys::MessageEvent| {
+                let data = event.data();
+                let id = get(&data, "id").as_f64().map_or(0, |v| v as u32);
+                match get(&data, "type").as_string().as_deref() {
+                    Some("ready") => {
+                        let files = {
+                            let mut s = inbox.borrow_mut();
+                            s.worker_ready = true;
+                            s.files.take()
+                        };
+                        if let Some(files) = files {
+                            send_models(&inbox, &sender, &files);
+                        }
+                    }
+                    Some("models") => {
+                        let ok = get(&data, "ok").as_bool() == Some(true);
+                        let line = get(&data, "line").as_string().unwrap_or_default();
+                        update(&inbox, |s| {
+                            s.models_ready = ok;
+                            s.models_line = line;
+                        });
+                    }
+                    Some("result") => inbox.borrow_mut().replies.push(Reply::Result {
+                        id,
+                        bytes: Uint8Array::new(&get(&data, "bytes")).to_vec(),
+                    }),
+                    Some("error") => {
+                        let message = get(&data, "message").as_string().unwrap_or_default();
+                        if id == 0 {
+                            // Not about a frame: the worker itself failed (worker.js).
+                            update(&inbox, |s| s.models_line = message);
+                        } else {
+                            inbox
+                                .borrow_mut()
+                                .replies
+                                .push(Reply::Error { id, message });
+                        }
+                    }
+                    other => log::warn!("worker: unknown message {other:?}"),
+                }
+            },
+        );
+        worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+        on_message.forget();
+        let failed = shared.clone();
+        let on_error =
+            Closure::<dyn FnMut(web_sys::ErrorEvent)>::new(move |event: web_sys::ErrorEvent| {
+                let m = event.message();
+                update(&failed, |s| {
+                    s.models_line = format!("the worker failed. {m}");
+                });
+            });
+        worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+        on_error.forget();
+        Ok(worker)
+    }
+
     pub struct WebWitness {
         shared: SharedRef,
+        worker: Option<web_sys::Worker>,
+        names: Arc<[String]>,
         builder: OverlayBuilder,
         camera_node: NodeHandle,
         size: (u32, u32),
         display: Option<FrameDisplay>,
         overlay: Option<OverlayScene>,
         last: Option<FaceLandmarkerResult>,
+        in_flight: Option<InFlight>,
+        next_id: u32,
         frames: u64,
         running: bool,
     }
@@ -523,77 +787,12 @@ mod web {
         .mirrored(mirror)
     }
 
-    impl AppHandler for WebWitness {
-        fn init(engine: &mut Engine, window: &dyn Window) -> Self {
-            let shared: SharedRef = Rc::default();
-            update(&shared, |s| {
-                s.camera_line = "starting…".into();
-                s.models_line = "waiting".into();
-            });
-            spawn_local(open_camera(shared.clone()));
-            if let Some(base) = query("models") {
-                spawn_local(models_from_url(shared.clone(), base));
-            } else {
-                update(&shared, |s| {
-                    s.models_line = "select face_detector.tflite, face_landmarks_detector.tflite and face_blendshapes.tflite".into();
-                });
-                install_picker(&shared);
-            }
-            let mirror = query("mirror").as_deref() != Some("0");
-            let size = window_size(window);
-            let scene = engine.scene_manager.create_active();
-            let camera_node = spawn_camera(scene, size);
-            window.set_title("Face Landmarker witness [oracle lane: evidence, not production]");
-            Self {
-                shared,
-                builder: builder(size, mirror),
-                camera_node,
-                size,
-                display: None,
-                overlay: None,
-                last: None,
-                frames: 0,
-                running: false,
-            }
-        }
-
-        fn update(&mut self, engine: &mut Engine, window: &dyn Window, _frame: &FrameState) {
-            {
-                let mut s = self.shared.borrow_mut();
-                if s.changed {
-                    s.changed = false;
-                    render_status(&s);
-                }
-            }
-            let Some(scene) = engine.scene_manager.active_scene_mut() else {
-                return;
-            };
-
-            let size = window_size(window);
-            if size != self.size {
-                // Presentation only: re-lay out for the new canvas.
-                self.size = size;
-                self.builder = builder(size, self.builder.is_mirrored());
-                scene.remove_node(self.camera_node);
-                self.camera_node = spawn_camera(scene, size);
-                if let (Some(overlay), Some(last)) = (self.overlay.as_mut(), self.last.as_ref()) {
-                    overlay.replace(scene, &engine.assets, &self.builder.build(last));
-                }
-            }
-
-            let mut state = self.shared.borrow_mut();
-            let Shared {
-                camera: Some(camera),
-                landmarker: Some(landmarker),
-                ..
-            } = &mut *state
-            else {
-                return;
-            };
-            if !self.running {
-                self.running = true;
-                hide_setup();
-            }
+    impl WebWitness {
+        /// Send the newest camera frame when the worker is idle: one frame
+        /// in flight, frames arriving meanwhile are skipped, so the worker
+        /// always gets the freshest frame (LIVE_STREAM-style flow control).
+        fn send_frame(&mut self, camera: &mut BrowserCamera) {
+            let Some(worker) = &self.worker else { return };
             let frame = match camera.capture() {
                 Ok(Some(frame)) => frame,
                 Ok(None) => return,
@@ -602,24 +801,41 @@ mod web {
                     return;
                 }
             };
-            let (width, height) = camera.size();
-            if self
-                .display
-                .as_ref()
-                .is_some_and(|display| display.size() != (width, height))
-            {
-                // A new resolution: the tracked ROI belongs to the old frames.
-                landmarker.invalidate_tracking();
-            }
             let Some(timestamp) = frame.timestamp else {
                 return;
             };
-            let result = match landmarker.detect_for_video(&frame.frame.as_frame(), timestamp) {
-                Ok(result) => result,
-                Err(error) => {
-                    log::error!("landmarker: {error}");
-                    return;
-                }
+            let (width, height) = camera.size();
+            let rgba = camera.display_rgba().to_vec();
+            self.next_id = self.next_id.wrapping_add(1);
+            let m = message("frame");
+            set(&m, "id", &JsValue::from(self.next_id));
+            set(&m, "width", &JsValue::from(width));
+            set(&m, "height", &JsValue::from(height));
+            set(
+                &m,
+                "timestamp_ns",
+                &JsValue::from_f64(timestamp.ns() as f64),
+            );
+            // The worker gets its own copy (transferred, not cloned again);
+            // the page keeps these rows to show under the result.
+            let buffer = js_bytes(&rgba).buffer();
+            set(&m, "rgba", &buffer);
+            if let Err(e) = worker.post_message_with_transfer(&m, &Array::of1(&buffer)) {
+                log::error!("worker: {}", js_message(&e));
+                return;
+            }
+            self.in_flight = Some(InFlight {
+                id: self.next_id,
+                rgba,
+                width,
+                height,
+            });
+        }
+
+        /// Show a returned result over the frame it was computed on.
+        fn show(&mut self, engine: &mut Engine, frame: &InFlight, result: FaceLandmarkerResult) {
+            let Some(scene) = engine.scene_manager.active_scene_mut() else {
+                return;
             };
             self.frames += 1;
             if self.frames <= 5 || self.frames.is_multiple_of(30) {
@@ -635,17 +851,18 @@ mod web {
                     result.timings
                 );
             }
-
-            let rgba = camera.display_rgba();
+            let (width, height) = (frame.width, frame.height);
             match self.display.as_mut() {
-                None => match FrameDisplay::new(&engine.assets, width, height, rgba.to_vec()) {
-                    Ok(display) => self.display = Some(display),
-                    Err(error) => {
-                        log::error!("display: {error}");
-                        return;
+                None => {
+                    match FrameDisplay::new(&engine.assets, width, height, frame.rgba.clone()) {
+                        Ok(display) => self.display = Some(display),
+                        Err(error) => {
+                            log::error!("display: {error}");
+                            return;
+                        }
                     }
-                },
-                Some(display) => match display.show(&engine.assets, width, height, rgba) {
+                }
+                Some(display) => match display.show(&engine.assets, width, height, &frame.rgba) {
                     Ok(FrameUpdate::InPlace) => {}
                     Ok(FrameUpdate::Replaced) => {
                         if let Some(overlay) = self.overlay.as_mut() {
@@ -669,6 +886,118 @@ mod web {
         }
     }
 
+    impl AppHandler for WebWitness {
+        fn init(engine: &mut Engine, window: &dyn Window) -> Self {
+            let shared: SharedRef = Rc::default();
+            update(&shared, |s| {
+                s.camera_line = "starting…".into();
+                s.models_line = "waiting".into();
+            });
+            spawn_local(open_camera(shared.clone()));
+            let worker = match start_worker(&shared) {
+                Ok(worker) => {
+                    if let Some(base) = query("models") {
+                        spawn_local(models_from_url(shared.clone(), worker.clone(), base));
+                    } else {
+                        update(&shared, |s| {
+                            s.models_line = "select face_detector.tflite, face_landmarks_detector.tflite and face_blendshapes.tflite".into();
+                        });
+                        install_picker(&shared, &worker);
+                    }
+                    Some(worker)
+                }
+                Err(e) => {
+                    update(&shared, |s| s.models_line = format!("no worker. {e}"));
+                    None
+                }
+            };
+            let mirror = query("mirror").as_deref() != Some("0");
+            let size = window_size(window);
+            let scene = engine.scene_manager.create_active();
+            let camera_node = spawn_camera(scene, size);
+            window.set_title("Face Landmarker witness [oracle lane: evidence, not production]");
+            Self {
+                shared,
+                worker,
+                names: config().blendshapes.output_names.iter().cloned().collect(),
+                builder: builder(size, mirror),
+                camera_node,
+                size,
+                display: None,
+                overlay: None,
+                last: None,
+                in_flight: None,
+                next_id: 0,
+                frames: 0,
+                running: false,
+            }
+        }
+
+        fn update(&mut self, engine: &mut Engine, window: &dyn Window, _frame: &FrameState) {
+            let replies = {
+                let mut s = self.shared.borrow_mut();
+                if s.changed {
+                    s.changed = false;
+                    render_status(&s);
+                }
+                std::mem::take(&mut s.replies)
+            };
+
+            let size = window_size(window);
+            if size != self.size
+                && let Some(scene) = engine.scene_manager.active_scene_mut()
+            {
+                // Presentation only: re-lay out for the new canvas.
+                self.size = size;
+                self.builder = builder(size, self.builder.is_mirrored());
+                scene.remove_node(self.camera_node);
+                self.camera_node = spawn_camera(scene, size);
+                if let (Some(overlay), Some(last)) = (self.overlay.as_mut(), self.last.as_ref()) {
+                    overlay.replace(scene, &engine.assets, &self.builder.build(last));
+                }
+            }
+
+            for reply in replies {
+                let (id, outcome) = match reply {
+                    Reply::Result { id, bytes } => (
+                        id,
+                        wire::decode(&bytes, &self.names).map_err(|e| e.to_string()),
+                    ),
+                    Reply::Error { id, message } => (id, Err(message)),
+                };
+                if self.in_flight.as_ref().map(|f| f.id) != Some(id) {
+                    log::warn!("worker: reply for frame {id}, which is not in flight");
+                    continue;
+                }
+                let Some(frame) = self.in_flight.take() else {
+                    continue;
+                };
+                match outcome {
+                    Ok(result) => self.show(engine, &frame, result),
+                    Err(error) => log::error!("landmarker: {error}"),
+                }
+            }
+
+            let shared = Rc::clone(&self.shared);
+            let mut state = shared.borrow_mut();
+            let Shared {
+                camera: Some(camera),
+                models_ready: true,
+                ..
+            } = &mut *state
+            else {
+                return;
+            };
+            if !self.running {
+                self.running = true;
+                hide_setup();
+            }
+            if self.in_flight.is_none() {
+                self.send_frame(camera);
+            }
+        }
+    }
+
     pub fn main() -> myth::Result<()> {
         App::new()
             .with_title("Face Landmarker witness")
@@ -684,5 +1013,11 @@ fn main() {
 #[cfg(target_arch = "wasm32")]
 #[myth::main]
 fn main() -> myth::Result<()> {
-    web::main()
+    // The same module serves the page and its inference worker.
+    if web::in_worker() {
+        web::worker_main();
+        Ok(())
+    } else {
+        web::main()
+    }
 }
