@@ -22,18 +22,16 @@
 
 mod common;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
+use common::browser::{dist, errors, install_logger, pixel, pixels, renderer};
 use myth_assets::AssetServer;
 use myth_face_landmarker::config::BlendshapesConfig;
 use myth_face_overlay::{
     BlendshapeChannels, FaceOverlay, LayerKind, OverlayBuilder, OverlayLayout, OverlayScene,
     OverlayStyle, canvas_camera, frame_texture,
 };
+use myth_render::RenderTier;
+use myth_render::Renderer;
 use myth_render::renderer::FrameTime;
-use myth_render::{
-    GpuDrivenMode, RenderPath, RenderTier, Renderer, RendererInitConfig, RendererSettings,
-};
 use myth_scene::Scene;
 use wasm_bindgen_test::{console_log, wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -42,128 +40,6 @@ wasm_bindgen_test_configure!(run_in_browser);
 /// Readback rows must be 256-byte aligned: widths are multiples of 64.
 const W: u32 = 640;
 const H: u32 = 384;
-
-struct CountingLogger;
-
-static ERRORS: AtomicUsize = AtomicUsize::new(0);
-
-impl log::Log for CountingLogger {
-    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        metadata.level() <= log::Level::Warn
-    }
-
-    fn log(&self, record: &log::Record<'_>) {
-        if !self.enabled(record.metadata()) {
-            return;
-        }
-        if record.level() == log::Level::Error {
-            ERRORS.fetch_add(1, Ordering::Relaxed);
-        }
-        console_log!(
-            "[{}] {}: {}",
-            record.level(),
-            record.target(),
-            record.args()
-        );
-    }
-
-    fn flush(&self) {}
-}
-
-fn install_logger() {
-    static LOGGER: CountingLogger = CountingLogger;
-    if log::set_logger(&LOGGER).is_ok() {
-        log::set_max_level(log::LevelFilter::Warn);
-    }
-}
-
-async fn renderer(backends: wgpu::Backends, w: u32, h: u32) -> Option<Renderer> {
-    let mut renderer = Renderer::new(
-        RendererInitConfig {
-            backends: Some(backends),
-            ..Default::default()
-        },
-        RendererSettings {
-            path: RenderPath::BasicForward,
-            gpu_driven: GpuDrivenMode::Auto,
-            ..Default::default()
-        },
-    );
-    match renderer.init_headless(w, h, None).await {
-        Ok(()) => Some(renderer),
-        Err(error) => {
-            console_log!("no {backends:?} renderer: {error}");
-            None
-        }
-    }
-}
-
-/// Yields to the browser's task queue for `ms` milliseconds.
-async fn sleep_ms(ms: i32) {
-    let promise = js_sys::Promise::new(&mut |resolve, _reject| {
-        web_sys::window()
-            .expect("tests run in a browser window")
-            .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms)
-            .expect("setTimeout");
-    });
-    wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .expect("timer promise");
-}
-
-async fn pixels(renderer: &Renderer, w: u32, h: u32) -> Vec<u8> {
-    let device = renderer.device().unwrap();
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("witness readback"),
-        size: u64::from(w * h * 4),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    encoder.copy_texture_to_buffer(
-        renderer.headless_texture().unwrap().as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w * 4),
-                rows_per_image: None,
-            },
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
-    renderer.queue().unwrap().submit([encoder.finish()]);
-    let (tx, rx) = flume::bounded(1);
-    buffer
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |status| {
-            tx.send(status).unwrap();
-        });
-    // On WebGL the map callback fires only from `Device::poll`, and GL fences
-    // only advance between browser tasks.
-    let mut waited = 0;
-    let status = loop {
-        device.poll(wgpu::PollType::Poll).expect("device poll");
-        if let Ok(status) = rx.try_recv() {
-            break status;
-        }
-        assert!(waited < 60_000, "readback did not map within 60 s");
-        sleep_ms(10).await;
-        waited += 10;
-    };
-    status.expect("readback map");
-    let rgba = buffer
-        .slice(..)
-        .get_mapped_range()
-        .expect("readback range")
-        .to_vec();
-    buffer.unmap();
-    rgba
-}
 
 /// A 640 × 480 checker of two dark colours (40-pixel squares).
 const CHECK_A: [u8; 3] = [20, 30, 70];
@@ -221,11 +97,6 @@ async fn render(
     pixels(renderer, w, h).await
 }
 
-fn pixel(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 3] {
-    let i = ((y * w + x) * 4) as usize;
-    [rgba[i], rgba[i + 1], rgba[i + 2]]
-}
-
 /// Linear → sRGB transfer, as an sRGB render target encodes unlit colours.
 fn srgb(c: f32) -> u8 {
     let c = c.clamp(0.0, 1.0);
@@ -235,14 +106,6 @@ fn srgb(c: f32) -> u8 {
         1.055 * c.powf(1.0 / 2.4) - 0.055
     };
     (s * 255.0).round() as u8
-}
-
-fn dist(a: [u8; 3], b: [u8; 3]) -> u32 {
-    a.iter()
-        .zip(&b)
-        .map(|(&p, &q)| u32::from(p.abs_diff(q)))
-        .max()
-        .unwrap_or(0)
 }
 
 /// The first pixel (quad by quad, row-major inside each quad's bounds) whose
@@ -337,9 +200,9 @@ async fn webgl2_renders_the_witness_overlay() {
     assert_eq!(renderer.render_tier(), Some(RenderTier::Downlevel));
     let caps = renderer.render_tier_capabilities().unwrap().clone();
     assert!(!caps.supports_storage_buffers() && !caps.supports_compute());
-    let before = ERRORS.load(Ordering::Relaxed);
+    let before = errors();
     render_scripted(&mut renderer, "WebGL2").await;
-    let errors = ERRORS.load(Ordering::Relaxed) - before;
+    let errors = errors() - before;
     assert_eq!(errors, 0, "WebGL2 witness logged {errors} device errors");
 }
 
@@ -352,9 +215,9 @@ async fn webgpu_renders_the_witness_overlay() {
         return;
     };
     assert_eq!(renderer.render_tier(), Some(RenderTier::Full));
-    let before = ERRORS.load(Ordering::Relaxed);
+    let before = errors();
     render_scripted(&mut renderer, "WebGPU").await;
-    let errors = ERRORS.load(Ordering::Relaxed) - before;
+    let errors = errors() - before;
     assert_eq!(errors, 0, "WebGPU witness logged {errors} device errors");
 }
 
