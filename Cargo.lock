@@ -2481,6 +2481,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "myth_face_overlay"
+version = "0.4.0"
+dependencies = [
+ "base64",
+ "flume",
+ "glam",
+ "image",
+ "js-sys",
+ "log",
+ "myth-engine",
+ "myth_assets",
+ "myth_core",
+ "myth_face_landmarker",
+ "myth_render",
+ "myth_resources",
+ "myth_scene",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "web-sys",
+ "web-time",
+ "wgpu",
+]
+
+[[package]]
 name = "myth_gaussian"
 version = "0.4.0"
 dependencies = [

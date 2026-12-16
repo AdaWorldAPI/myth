@@ -1,0 +1,161 @@
+//! A 5×7 bitmap font drawn as axis-aligned quads.
+//!
+//! Text is geometry like everything else in the overlay: no font atlas, no
+//! egui, no texture sampling, so it renders wherever an unlit triangle list
+//! renders (WebGPU and the WebGL2 downlevel tier). Each lit run of a glyph row
+//! becomes one quad.
+//!
+//! Upper case, digits and a little punctuation have glyphs. Lower case is
+//! drawn as small capitals (the upper-case glyph at x-height), so names such
+//! as `eyeBlinkLeft` keep their case visibly. Anything else draws as `?`.
+
+/// Glyph width in font cells.
+pub const GLYPH_W: usize = 5;
+/// Glyph height in font cells.
+pub const GLYPH_H: usize = 7;
+/// Horizontal advance per character in font cells (glyph + 1 cell gap).
+pub const ADVANCE: f32 = 6.0;
+/// Line height in font cells (glyph + 2 cells gap).
+pub const LINE: f32 = 9.0;
+
+/// Rows top to bottom, bit 4 = leftmost cell.
+#[rustfmt::skip]
+fn glyph(c: char) -> [u8; 7] {
+    match c {
+        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
+        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11],
+        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A],
+        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x11, 0x0A, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+        '3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        ' ' => [0; 7],
+        '.' => [0, 0, 0, 0, 0, 0x0C, 0x0C],
+        ',' => [0, 0, 0, 0, 0x0C, 0x04, 0x08],
+        ':' => [0, 0x0C, 0x0C, 0, 0x0C, 0x0C, 0],
+        '-' => [0, 0, 0, 0x1F, 0, 0, 0],
+        '_' => [0, 0, 0, 0, 0, 0, 0x1F],
+        '+' => [0, 0x04, 0x04, 0x1F, 0x04, 0x04, 0],
+        '=' => [0, 0, 0x1F, 0, 0x1F, 0, 0],
+        '/' => [0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10],
+        '(' => [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+        ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
+        '[' => [0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E],
+        ']' => [0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E],
+        '<' => [0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02],
+        '>' => [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08],
+        '%' => [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
+        '#' => [0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A],
+        '!' => [0x04, 0x04, 0x04, 0x04, 0x04, 0, 0x04],
+        _ => [0x0E, 0x11, 0x01, 0x02, 0x04, 0, 0x04], // '?'
+    }
+}
+
+/// Small-capital rows used for lower case: 5 of the 7 glyph rows map onto
+/// the x-height (the top two cells stay empty).
+const SMALL_ROWS: f32 = 5.0;
+
+/// Append the quads of `text` (top-left at `(x, y)`, one font cell =
+/// `cell` canvas pixels) to `out` as `[x0, y0, x1, y1]` rectangles.
+/// Returns the advance width in canvas pixels.
+pub fn layout_text(text: &str, x: f32, y: f32, cell: f32, out: &mut Vec<[f32; 4]>) -> f32 {
+    let mut pen = x;
+    for ch in text.chars() {
+        let small = ch.is_ascii_lowercase();
+        let bits = glyph(ch.to_ascii_uppercase());
+        // Lower case: squeeze the 7 rows into the bottom 5 cells.
+        let (top, row_h) = if small {
+            (
+                y + (GLYPH_H as f32 - SMALL_ROWS) * cell,
+                cell * SMALL_ROWS / GLYPH_H as f32,
+            )
+        } else {
+            (y, cell)
+        };
+        for (r, row) in bits.iter().enumerate() {
+            let mut c = 0;
+            while c < GLYPH_W {
+                if row & (1 << (GLYPH_W - 1 - c)) == 0 {
+                    c += 1;
+                    continue;
+                }
+                let start = c;
+                while c < GLYPH_W && row & (1 << (GLYPH_W - 1 - c)) != 0 {
+                    c += 1;
+                }
+                let y0 = top + r as f32 * row_h;
+                out.push([
+                    pen + start as f32 * cell,
+                    y0,
+                    pen + c as f32 * cell,
+                    y0 + row_h,
+                ]);
+            }
+        }
+        pen += ADVANCE * cell;
+    }
+    pen - x
+}
+
+/// Width of `text` in canvas pixels at `cell` pixels per font cell.
+#[must_use]
+pub fn text_width(text: &str, cell: f32) -> f32 {
+    text.chars().count() as f32 * ADVANCE * cell
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::float_cmp)]
+    use super::*;
+
+    #[test]
+    fn runs_merge_and_lower_case_is_small_caps() {
+        let mut q = Vec::new();
+        // 'T': one 5-cell top run plus six single-cell stem rows.
+        let w = layout_text("T", 0.0, 0.0, 2.0, &mut q);
+        assert_eq!(w, 12.0);
+        assert_eq!(q.len(), 7);
+        assert_eq!(q[0], [0.0, 0.0, 10.0, 2.0]);
+        assert_eq!(q[6], [4.0, 12.0, 6.0, 14.0]);
+        // 't' sits on the same baseline, starting two cells lower.
+        let mut s = Vec::new();
+        layout_text("t", 0.0, 0.0, 2.0, &mut s);
+        assert_eq!(s.len(), 7);
+        assert_eq!(s[0][1], 4.0);
+        assert!((s[6][3] - 14.0).abs() < 1e-5);
+        // Space draws nothing but advances.
+        let mut e = Vec::new();
+        assert_eq!(layout_text("  ", 1.0, 1.0, 1.0, &mut e), 12.0);
+        assert_eq!(e.len(), 0);
+        assert_eq!(text_width("abc", 1.0), 18.0);
+    }
+}

@@ -1,0 +1,58 @@
+[package]
+name = "myth_face_overlay"
+description = "G2 visible witness for the Face Landmarker: turns a FaceLandmarkerResult into unlit myth overlay geometry (box, rotated ROI, 478 landmarks, contours, iris, Blendshape V2 bars, presence/tracking state, execution lane) that renders on WebGPU and the WebGL2 downlevel tier."
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish = false
+
+[dependencies]
+# The overlay consumes results only; it never enables the executor feature.
+myth_face_landmarker = { path = "../myth_face_landmarker" }
+myth_core = { workspace = true }
+myth_resources = { workspace = true }
+myth_scene = { workspace = true }
+myth_assets = { workspace = true }
+glam = { workspace = true }
+
+[dev-dependencies]
+myth_render = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# The example decodes PNG/JPEG frames besides PPM.
+image = { workspace = true }
+myth = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+js-sys = { workspace = true }
+web-sys = { workspace = true, features = ["Window"] }
+wgpu = { workspace = true, features = ["webgpu", "webgl", "fragile-send-sync-non-atomic-wasm"] }
+flume = { workspace = true }
+log = { workspace = true }
+# The end-to-end witness encodes its PNG in the page and logs it as base64.
+image = { workspace = true }
+base64 = { workspace = true }
+web-time = { workspace = true }
+
+[features]
+default = []
+# Forwards the landmarker's executor feature for the example and the
+# end-to-end witness only; the overlay library itself never uses it.
+lance-graph = ["myth_face_landmarker/lance-graph"]
+# The ignored end-to-end browser witness embeds model files and a face image
+# from MYTH_FACE_MODELS / MYTH_FACE_E2E_IMAGE at compile time. Off by default;
+# never enable it in CI or a published build.
+witness-e2e = ["lance-graph"]
+
+[[example]]
+name = "face_landmarker_witness"
+required-features = ["lance-graph"]
+
+[lints]
+workspace = true
