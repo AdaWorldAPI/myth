@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Face Landmarker witness</title>
+    <style>
+        html, body {
+            margin: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #18181f;
+            color: #e8e8ee;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        }
+
+        #myth-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        #witness-setup {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(24, 24, 31, 0.92);
+        }
+
+        #witness-setup[hidden] {
+            display: none;
+        }
+
+        .panel {
+            max-width: 40rem;
+            padding: 1.5rem 2rem;
+            border: 1px solid #3a3a48;
+            border-radius: 0.5rem;
+            background: #22222c;
+            line-height: 1.5;
+        }
+
+        .panel h1 {
+            margin: 0 0 0.25rem;
+            font-size: 1.25rem;
+        }
+
+        .lane {
+            margin: 0 0 1rem;
+            color: #ffbc00;
+            font-weight: 600;
+        }
+
+        #witness-status {
+            margin: 1rem 0;
+            white-space: pre-wrap;
+            font-family: ui-monospace, Menlo, Consolas, monospace;
+            font-size: 0.875rem;
+        }
+
+        label[for="model-files"] {
+            display: block;
+            margin-bottom: 0.5rem;
+        }
+
+        .note {
+            margin-top: 1rem;
+            color: #9a9aac;
+            font-size: 0.875rem;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="myth-canvas"></canvas>
+
+    <div id="witness-setup">
+        <div class="panel">
+            <h1>Face Landmarker witness</h1>
+            <p class="lane">Oracle lane: evidence, not production (EXO-630)</p>
+            <div id="witness-status">Loading…</div>
+            <label for="model-files">Model files (the three .tflite files from face_landmarker.task):</label>
+            <input id="model-files" type="file" accept=".tflite" multiple hidden>
+            <p class="note">
+                Camera frames and model files stay in this page; nothing is uploaded.
+                Each model is checked against its pinned SHA-256 before use.
+                Inference runs on this page's main thread, so the view updates
+                once per processed frame.
+            </p>
+        </div>
+    </div>
+
+    <script type="module">
+        // Built by wasm-bindgen into ./pkg (see the example's docs).
+        import init from './pkg/face_landmarker_witness.js';
+
+        init().catch((e) => {
+            document.getElementById('witness-status').textContent =
+                'Failed to load the witness: ' + e;
+        });
+    </script>
+</body>
+</html>

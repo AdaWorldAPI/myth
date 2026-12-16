@@ -1,0 +1,6 @@
+# wasm-bindgen output of the face_landmarker_witness example.
+pkg/
+# Model files are supplied by the user or an operator, never committed.
+models/
+*.tflite
+*.task
