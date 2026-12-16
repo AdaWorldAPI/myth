@@ -60,6 +60,7 @@ pub mod font;
 pub mod frame_source;
 pub mod overlay;
 pub mod scene;
+pub mod wire;
 
 #[cfg(target_arch = "wasm32")]
 pub use camera::{BrowserCamera, CameraError, CameraOptions, Facing};
