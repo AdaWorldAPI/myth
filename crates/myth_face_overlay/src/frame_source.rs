@@ -1,9 +1,12 @@
 //! The frame seam: where the witness gets its frames.
 //!
-//! This round has one source, [`StillImage`]: one recorded frame, served
-//! once, deterministic. A camera source is a later implementation of
-//! [`FrameSource`] (it would hand out timestamped frames for VIDEO /
-//! LIVE_STREAM mode); nothing else in the overlay changes.
+//! * [`StillImage`]: one recorded frame, served once, no timestamp (IMAGE
+//!   mode), deterministic.
+//! * `camera::BrowserCamera` (wasm32 only): live frames from the browser
+//!   camera, each with a strictly increasing [`Timestamp`] from
+//!   [`StreamClock`] (VIDEO / LIVE_STREAM mode).
+//!
+//! Both implement [`FrameSource`]; nothing else in the overlay changes.
 
 use std::fmt;
 
@@ -180,6 +183,77 @@ pub fn rgb_to_rgba(frame: &RgbFrame<'_>) -> Vec<u8> {
     out
 }
 
+/// Tightly packed RGBA8 (rows top to bottom, as a 2D canvas returns them) →
+/// an owned RGB8 frame for the landmarker. Alpha is dropped, not composited:
+/// camera frames are opaque.
+pub fn rgba_to_rgb(
+    width: usize,
+    height: usize,
+    rgba: &[u8],
+) -> Result<OwnedRgbFrame, FrameSourceError> {
+    let px = width
+        .checked_mul(height)
+        .ok_or(FrameSourceError::Frame(FrameError::TooLarge))?;
+    let need = px
+        .checked_mul(4)
+        .ok_or(FrameSourceError::Frame(FrameError::TooLarge))?;
+    if rgba.len() != need {
+        return Err(FrameSourceError::Frame(FrameError::Truncated {
+            need,
+            got: rgba.len(),
+        }));
+    }
+    let mut rgb = Vec::with_capacity(px * 3);
+    for p in rgba.as_chunks::<4>().0 {
+        rgb.extend_from_slice(&p[..3]);
+    }
+    Ok(OwnedRgbFrame::new(width, height, width * 3, rgb)?)
+}
+
+/// Turns a source clock (nanoseconds, possibly coarse or repeating) into the
+/// strictly increasing timestamps the stream modes require: a reading not
+/// newer than the last stamp becomes the last stamp + 1 ns.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StreamClock {
+    last: Option<Timestamp>,
+}
+
+impl StreamClock {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { last: None }
+    }
+
+    /// The stamp for a frame read at `now_ns`.
+    pub fn stamp(&mut self, now_ns: u64) -> Timestamp {
+        let ns = match self.last {
+            Some(last) if now_ns <= last.ns() => last.ns().saturating_add(1),
+            _ => now_ns,
+        };
+        let t = Timestamp::from_ns(ns);
+        self.last = Some(t);
+        t
+    }
+
+    /// The last stamp handed out.
+    #[must_use]
+    pub const fn last(&self) -> Option<Timestamp> {
+        self.last
+    }
+}
+
+/// A `DOMHighResTimeStamp` (milliseconds as `f64`, e.g. `performance.now()`)
+/// → whole nanoseconds; negative or non-finite readings become 0.
+#[must_use]
+pub fn dom_time_to_ns(ms: f64) -> u64 {
+    if ms.is_finite() && ms > 0.0 {
+        // Saturating float → int cast: readings beyond u64 clamp.
+        (ms * 1_000_000.0).round() as u64
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,5 +278,47 @@ mod tests {
             StillImage::from_ppm(b"P6\n2 2\n255\n\0\0\0"),
             Err(FrameSourceError::NotPpm(_))
         ));
+    }
+
+    #[test]
+    fn rgba_rows_become_an_rgb_frame() {
+        let rgba = [1, 2, 3, 255, 4, 5, 6, 0, 7, 8, 9, 128, 10, 11, 12, 255];
+        let f = rgba_to_rgb(2, 2, &rgba).unwrap();
+        let f = f.as_frame();
+        assert_eq!((f.width(), f.height(), f.stride()), (2, 2, 6));
+        assert_eq!(f.pixel(1, 0), [4, 5, 6]);
+        assert_eq!(f.pixel(0, 1), [7, 8, 9]);
+        assert_eq!(
+            rgba_to_rgb(2, 2, &rgba[..12]),
+            Err(FrameSourceError::Frame(FrameError::Truncated {
+                need: 16,
+                got: 12
+            }))
+        );
+        assert!(matches!(
+            rgba_to_rgb(0, 2, &[]),
+            Err(FrameSourceError::Frame(FrameError::Empty))
+        ));
+    }
+
+    #[test]
+    fn stream_clock_is_strictly_increasing() {
+        let mut c = StreamClock::new();
+        assert_eq!(c.last(), None);
+        assert_eq!(c.stamp(1_000).ns(), 1_000);
+        // A repeated or earlier reading still moves forward.
+        assert_eq!(c.stamp(1_000).ns(), 1_001);
+        assert_eq!(c.stamp(500).ns(), 1_002);
+        assert_eq!(c.stamp(2_000).ns(), 2_000);
+        assert_eq!(c.last(), Some(Timestamp::from_ns(2_000)));
+    }
+
+    #[test]
+    fn dom_times_become_nanoseconds() {
+        assert_eq!(dom_time_to_ns(16.5), 16_500_000);
+        assert_eq!(dom_time_to_ns(0.000_001), 1);
+        assert_eq!(dom_time_to_ns(-1.0), 0);
+        assert_eq!(dom_time_to_ns(f64::NAN), 0);
+        assert_eq!(dom_time_to_ns(f64::INFINITY), 0);
     }
 }

@@ -32,7 +32,11 @@
 //!   deterministically; mirroring is a display option only.
 //! * [`font`] is a 5×7 bitmap font drawn as quads, so text needs no egui and
 //!   no font atlas.
-//! * [`frame_source`] is the frame seam: one still image now, a camera later.
+//! * [`frame_source`] is the frame seam: a still image ([`StillImage`],
+//!   IMAGE mode) or, in the browser, the live camera
+//!   (`camera::BrowserCamera`, wasm32 only) with strictly increasing
+//!   timestamps for VIDEO / LIVE_STREAM mode. [`FrameDisplay`] keeps the
+//!   frame texture in step, rewriting it in place per frame.
 //!
 //! # Left and right
 //!
@@ -49,16 +53,24 @@
 //!
 //! [`FaceLandmarkerResult`]: myth_face_landmarker::FaceLandmarkerResult
 
+#[cfg(target_arch = "wasm32")]
+pub mod camera;
 pub mod display;
 pub mod font;
 pub mod frame_source;
 pub mod overlay;
 pub mod scene;
 
+#[cfg(target_arch = "wasm32")]
+pub use camera::{BrowserCamera, CameraError, CameraOptions, Facing};
 pub use display::{DisplayTransform, Rect};
-pub use frame_source::{FrameSource, FrameSourceError, SourceFrame, StillImage};
+pub use frame_source::{
+    FrameSource, FrameSourceError, SourceFrame, StillImage, StreamClock, rgba_to_rgb,
+};
 pub use overlay::{
     BlendshapeChannels, BlendshapeRow, FaceGraphics, FaceOverlay, Layer, LayerKind, OverlayBuilder,
     OverlayLayout, OverlayStyle, Quad, TrackingState, WitnessStatus,
 };
-pub use scene::{OverlayScene, canvas_camera, frame_texture};
+pub use scene::{
+    FrameDisplay, FrameDisplayError, FrameUpdate, OverlayScene, canvas_camera, frame_texture,
+};

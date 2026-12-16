@@ -74,6 +74,110 @@ pub fn frame_texture(
     assets.textures.add(texture)
 }
 
+/// The live frame on screen: one dynamic RGBA8 texture, rewritten in place
+/// for every new frame of the same size (the renderer re-uploads it when its
+/// version advances) and replaced only when the frame size changes.
+#[derive(Debug)]
+pub struct FrameDisplay {
+    texture: TextureHandle,
+    width: u32,
+    height: u32,
+}
+
+/// Why a frame could not be shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FrameDisplayError {
+    /// `rgba` is not `width · height · 4` bytes.
+    Size { expected: usize, got: usize },
+    /// The asset server refused the in-place update.
+    Update(String),
+}
+
+impl std::fmt::Display for FrameDisplayError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Size { expected, got } => {
+                write!(f, "frame is {got} bytes, expected {expected}")
+            }
+            Self::Update(m) => write!(f, "texture update refused: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for FrameDisplayError {}
+
+/// Whether [`FrameDisplay::show`] kept the texture or made a new one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameUpdate {
+    /// Same size: the texture was rewritten in place.
+    InPlace,
+    /// New size: a new texture was created; hand it to
+    /// [`OverlayScene::set_frame`].
+    Replaced,
+}
+
+fn rgba_len(width: u32, height: u32) -> usize {
+    width as usize * height as usize * 4
+}
+
+impl FrameDisplay {
+    /// A display texture holding `rgba` (`width × height`, rows top to bottom).
+    pub fn new(
+        assets: &AssetServer,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+    ) -> Result<Self, FrameDisplayError> {
+        let expected = rgba_len(width, height);
+        if rgba.len() != expected || expected == 0 {
+            return Err(FrameDisplayError::Size {
+                expected,
+                got: rgba.len(),
+            });
+        }
+        Ok(Self {
+            texture: frame_texture(assets, width, height, rgba),
+            width,
+            height,
+        })
+    }
+
+    /// Show the next frame.
+    pub fn show(
+        &mut self,
+        assets: &AssetServer,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<FrameUpdate, FrameDisplayError> {
+        let expected = rgba_len(width, height);
+        if rgba.len() != expected || expected == 0 {
+            return Err(FrameDisplayError::Size {
+                expected,
+                got: rgba.len(),
+            });
+        }
+        if (width, height) == (self.width, self.height) {
+            assets
+                .update_dynamic_texture(self.texture, rgba)
+                .map_err(|e| FrameDisplayError::Update(e.to_string()))?;
+            return Ok(FrameUpdate::InPlace);
+        }
+        *self = Self::new(assets, width, height, rgba.to_vec())?;
+        Ok(FrameUpdate::Replaced)
+    }
+
+    #[must_use]
+    pub fn texture(&self) -> TextureHandle {
+        self.texture
+    }
+
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+}
+
 /// Canvas pixel → world position on the canvas plane.
 fn world(layout: &OverlayLayout, p: [f32; 2], z: f32) -> [f32; 3] {
     [
@@ -188,6 +292,12 @@ impl OverlayScene {
         }
     }
 
+    /// Use `frame` for the frame quad from the next [`replace`](Self::replace)
+    /// on (after [`FrameUpdate::Replaced`]).
+    pub fn set_frame(&mut self, frame: Option<TextureHandle>) {
+        self.frame = frame;
+    }
+
     /// Replace the previous overlay with `overlay` (same frame texture).
     pub fn replace(&mut self, scene: &mut Scene, assets: &AssetServer, overlay: &FaceOverlay) {
         for n in self.nodes.drain(..) {
@@ -236,6 +346,36 @@ mod tests {
             .sum();
         assert!(area > 0.0);
         assert_eq!(g.index_attribute().unwrap().count, 6);
+    }
+
+    #[test]
+    fn frame_display_updates_in_place_and_replaces_on_resize() {
+        let assets = AssetServer::new();
+        let mut d = FrameDisplay::new(&assets, 2, 1, vec![9; 8]).unwrap();
+        let first = d.texture();
+        assert_eq!(
+            d.show(&assets, 2, 1, &[1, 2, 3, 255, 4, 5, 6, 255]),
+            Ok(FrameUpdate::InPlace)
+        );
+        assert_eq!(d.texture(), first);
+        let image = assets.textures.get(first).unwrap().image;
+        let data = assets.images.get(image).unwrap();
+        assert!(data.is_dynamic());
+        assert_eq!(
+            data.with_data(<[u8]>::to_vec).unwrap(),
+            vec![1, 2, 3, 255, 4, 5, 6, 255]
+        );
+        assert_eq!(d.show(&assets, 1, 1, &[7; 4]), Ok(FrameUpdate::Replaced));
+        assert_ne!(d.texture(), first);
+        assert_eq!(d.size(), (1, 1));
+        assert_eq!(
+            d.show(&assets, 1, 1, &[7; 3]),
+            Err(FrameDisplayError::Size {
+                expected: 4,
+                got: 3
+            })
+        );
+        assert!(FrameDisplay::new(&assets, 0, 1, Vec::new()).is_err());
     }
 
     fn positions(b: &[u8]) -> Vec<[f32; 3]> {

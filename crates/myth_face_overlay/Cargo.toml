@@ -19,6 +19,31 @@ myth_scene = { workspace = true }
 myth_assets = { workspace = true }
 glam = { workspace = true }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Browser camera acquisition (src/camera.rs).
+js-sys = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+web-sys = { workspace = true, features = [
+    "console",
+    "Document",
+    "Element",
+    "HtmlMediaElement",
+    "HtmlVideoElement",
+    "ImageData",
+    "MediaDevices",
+    "MediaStream",
+    "MediaStreamConstraints",
+    "MediaStreamTrack",
+    "MediaTrackConstraints",
+    "Navigator",
+    "OffscreenCanvas",
+    "OffscreenCanvasRenderingContext2d",
+    "Performance",
+    "VideoPlaybackQuality",
+    "Window",
+] }
+
 [dev-dependencies]
 myth_render = { workspace = true }
 

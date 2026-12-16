@@ -3,6 +3,9 @@
 
 #![allow(dead_code)]
 
+#[cfg(target_arch = "wasm32")]
+pub mod browser;
+
 use std::sync::Arc;
 
 use myth_face_landmarker::config::BLENDSHAPE_NAMES;
