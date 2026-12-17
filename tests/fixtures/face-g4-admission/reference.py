@@ -16,9 +16,20 @@ WIDER FACE is licensed for non-commercial research only. The images, the PPM cop
 and the references are face-derived data: keep them out of git. Only this script,
 the Rust comparison and aggregate metrics are committed.
 
+VIDEO mode (``video``): the first single-face images MediaPipe finds a face in
+become short synthetic clips. A window around the face moves along a smooth
+path (shift, roll, zoom; bilinear resampling by Pillow), the face then
+disappears for a few blank frames and comes back. MediaPipe's FaceLandmarker
+runs in VIDEO mode, one fresh instance per clip, frames 33 ms apart. It writes
+
+  video/<clip>/<frame>.ppm  the frames Myth reads
+  video_references.json     per frame: timestamp, 478 landmarks (smoothed, as
+                            MediaPipe returns them), 52 blendshapes, wall time
+
 Run with the venv that has mediapipe==1.4.0 and pillow:
 
-  python -I reference.py WIDER_ROOT TASK_FILE DETECTOR_TFLITE OUT [--limit N]
+  python -I reference.py image WIDER_ROOT TASK_FILE DETECTOR_TFLITE OUT [--limit N]
+  python -I reference.py video WIDER_ROOT TASK_FILE OUT [--clips N]
 
 WIDER_ROOT holds WIDER_val/images/ and wider_face_split/wider_face_val_bbx_gt.txt.
 """
@@ -26,6 +37,7 @@ WIDER_ROOT holds WIDER_val/images/ and wider_face_split/wider_face_val_bbx_gt.tx
 import argparse
 import hashlib
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -75,33 +87,40 @@ def write_ppm(p: Path, rgb: np.ndarray) -> None:
     p.write_bytes(b"P6\n%d %d\n255\n" % (w, h) + rgb.tobytes())
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("wider_root", type=Path)
-    ap.add_argument("task", type=Path)
-    ap.add_argument("detector", type=Path)
-    ap.add_argument("out", type=Path)
-    ap.add_argument("--limit", type=int, default=100)
-    ap.add_argument("--min-face-px", type=int, default=100)
-    a = ap.parse_args()
+def check_task(task: Path) -> None:
+    assert sha256(task) == TASK_SHA256, "face_landmarker.task is not the pinned bundle"
 
-    assert sha256(a.task) == TASK_SHA256, (
-        "face_landmarker.task is not the pinned bundle"
+
+def landmarker_options(task: Path, mode) -> vision.FaceLandmarkerOptions:
+    return vision.FaceLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(task)),
+        running_mode=mode,
+        num_faces=1,
+        min_face_detection_confidence=0.5,
+        min_face_presence_confidence=0.5,
+        min_tracking_confidence=0.5,
+        output_face_blendshapes=True,
     )
+
+
+def face_result(lm) -> dict:
+    if not lm.face_landmarks:
+        return {"landmarks": None, "blendshapes": None}
+    return {
+        "landmarks": [[p.x, p.y, p.z] for p in lm.face_landmarks[0]],
+        "blendshapes": {c.category_name: c.score for c in lm.face_blendshapes[0]},
+    }
+
+
+def image_refs(a) -> None:
+    check_task(a.task)
     assert sha256(a.detector) == DETECTOR_SHA256, (
         "face_detector.tflite is not the pinned member"
     )
     a.out.mkdir(parents=True, exist_ok=True)
 
     landmarker = vision.FaceLandmarker.create_from_options(
-        vision.FaceLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(a.task)),
-            running_mode=vision.RunningMode.IMAGE,
-            num_faces=1,
-            min_face_detection_confidence=0.5,
-            min_face_presence_confidence=0.5,
-            output_face_blendshapes=True,
-        )
+        landmarker_options(a.task, vision.RunningMode.IMAGE)
     )
     # The landmarker's inner detector graph uses NMS threshold 0.5
     # (FaceDetectorGraphOptions default); the FaceDetector task defaults to 0.3.
@@ -156,11 +175,7 @@ def main() -> None:
                 "keypoints": [[k.x, k.y] for k in d.keypoints],
                 "count": len(dets),
             }
-        if lm.face_landmarks:
-            e["landmarks"] = [[p.x, p.y, p.z] for p in lm.face_landmarks[0]]
-            e["blendshapes"] = {
-                c.category_name: c.score for c in lm.face_blendshapes[0]
-            }
+        e.update(face_result(lm))
         entries.append(e)
         print(
             ident,
@@ -181,6 +196,140 @@ def main() -> None:
             }
         )
     )
+
+
+# VIDEO clips: canvas, frame step, and the shape of each clip.
+CANVAS = (480, 360)
+FRAME_MS = 33
+MOTION_FRAMES = 30
+BLANK_FRAMES = 3
+RETURN_FRAMES = 8
+
+
+def clip_frame(src: Image.Image, face: tuple, k: int, total: int) -> np.ndarray:
+    """Frame k of a clip: the canvas shows src around the face, shifted, rolled
+    and zoomed along a smooth closed path (Pillow AFFINE, bilinear, black fill)."""
+    x, y, w, h = face
+    cx, cy = x + w / 2, y + h / 2
+    # Base zoom: the annotated face is 30 % of the canvas height.
+    zoom = 0.30 * CANVAS[1] / h
+    t = k / total
+    s = zoom * (1 + 0.12 * math.sin(2 * math.pi * t))
+    ang = math.radians(10 * math.sin(2 * math.pi * t))
+    ox = 60 * math.sin(2 * math.pi * t)
+    oy = 30 * math.sin(4 * math.pi * t)
+    # Inverse map canvas (u, v) -> source: centre, unrotate, unscale.
+    c, sn = math.cos(ang), math.sin(ang)
+    u0, v0 = CANVAS[0] / 2 + ox, CANVAS[1] / 2 + oy
+    a, b = c / s, sn / s
+    d, e = -sn / s, c / s
+    coeffs = (a, b, cx - a * u0 - b * v0, d, e, cy - d * u0 - e * v0)
+    img = src.transform(
+        CANVAS,
+        Image.Transform.AFFINE,
+        coeffs,
+        Image.Resampling.BILINEAR,
+        fillcolor=(0, 0, 0),
+    )
+    return np.ascontiguousarray(np.asarray(img, dtype=np.uint8))
+
+
+def video_refs(a) -> None:
+    check_task(a.task)
+    out = a.out / "video"
+    out.mkdir(parents=True, exist_ok=True)
+    probe = vision.FaceLandmarker.create_from_options(
+        landmarker_options(a.task, vision.RunningMode.IMAGE)
+    )
+    gt = a.wider_root / "wider_face_split" / "wider_face_val_bbx_gt.txt"
+    images = a.wider_root / "WIDER_val" / "images"
+    total = MOTION_FRAMES + RETURN_FRAMES
+    blank = np.full((CANVAS[1], CANVAS[0], 3), 128, np.uint8)
+    clips = []
+    for name, box in sorted(single_face_images(gt, a.min_face_px)):
+        if len(clips) == a.clips:
+            break
+        src = Image.open(images / name).convert("RGB")
+        first = clip_frame(src, box, 0, total)
+        if not probe.detect(
+            mp.Image(image_format=mp.ImageFormat.SRGB, data=first)
+        ).face_landmarks:
+            continue
+        ident = f"{len(clips):02d}"
+        (out / ident).mkdir(exist_ok=True)
+        # Motion, then the face is gone, then it comes back further along the path.
+        plan = (
+            [("face", k) for k in range(MOTION_FRAMES)]
+            + [("blank", None)] * BLANK_FRAMES
+            + [("face", MOTION_FRAMES + k) for k in range(RETURN_FRAMES)]
+        )
+        landmarker = vision.FaceLandmarker.create_from_options(
+            landmarker_options(a.task, vision.RunningMode.VIDEO)
+        )
+        frames = []
+        for i, (kind, k) in enumerate(plan):
+            rgb = blank if kind == "blank" else clip_frame(src, box, k, total)
+            ts = i * FRAME_MS
+            t0 = time.perf_counter_ns()
+            lm = landmarker.detect_for_video(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts
+            )
+            t1 = time.perf_counter_ns()
+            write_ppm(out / ident / f"{i:03d}.ppm", rgb)
+            f = {
+                "frame": i,
+                "kind": kind,
+                "timestamp_ms": ts,
+                "pixels_sha256": hashlib.sha256(rgb.tobytes()).hexdigest(),
+                "mediapipe_ns": t1 - t0,
+            }
+            f.update(face_result(lm))
+            frames.append(f)
+        landmarker.close()
+        present = sum(f["landmarks"] is not None for f in frames)
+        print(ident, name, f"{present}/{len(frames)} frames with a face", flush=True)
+        clips.append({"id": ident, "source": name, "frames": frames})
+
+    (a.out / "video_references.json").write_text(
+        json.dumps(
+            {
+                "mediapipe": mp.__version__,
+                "task_sha256": TASK_SHA256,
+                "canvas": list(CANVAS),
+                "frame_ms": FRAME_MS,
+                "plan": {
+                    "motion": MOTION_FRAMES,
+                    "blank": BLANK_FRAMES,
+                    "return": RETURN_FRAMES,
+                },
+                "selection": {"clips": a.clips, "min_face_px": a.min_face_px},
+                "clips": clips,
+            }
+        )
+    )
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="mode", required=True)
+    im = sub.add_parser("image")
+    im.add_argument("wider_root", type=Path)
+    im.add_argument("task", type=Path)
+    im.add_argument("detector", type=Path)
+    im.add_argument("out", type=Path)
+    im.add_argument("--limit", type=int, default=100)
+    im.add_argument("--min-face-px", type=int, default=100)
+    vi = sub.add_parser("video")
+    vi.add_argument("wider_root", type=Path)
+    vi.add_argument("task", type=Path)
+    vi.add_argument("out", type=Path)
+    vi.add_argument("--clips", type=int, default=8)
+    vi.add_argument("--min-face-px", type=int, default=100)
+    a = ap.parse_args()
+    if a.mode == "image":
+        image_refs(a)
+    else:
+        video_refs(a)
 
 
 if __name__ == "__main__":

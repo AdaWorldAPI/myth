@@ -12,10 +12,19 @@
 //! * blendshapes: absolute error per channel;
 //! * time from observation to result per stage, next to MediaPipe's.
 //!
+//! VIDEO mode (`reference.py video`): synthetic clips cut from the same
+//! photographs (a moving, rolling, zooming window; the face then vanishes for
+//! a few blank frames and returns). Myth's `detect_for_video` and MediaPipe's
+//! run frame by frame with the same timestamps, so detection, tracking ROIs,
+//! loss and re-detection, and OneEuro smoothing are all compared through their
+//! output: presence per frame, smoothed landmarks and blendshapes.
+//!
 //! ```text
 //! MYTH_FACE_MODELS=<dir with the three bundle members>
-//! MYTH_FACE_G4_DIR=<reference.py output: NNNN.ppm + references.json>
-//! MYTH_FACE_G4_METRICS=<optional path for the aggregate metrics as JSON>
+//! MYTH_FACE_G4_DIR=<reference.py output: NNNN.ppm + references.json,
+//!                   video/ + video_references.json>
+//! MYTH_FACE_G4_METRICS=<optional path for the IMAGE-mode aggregates as JSON>
+//! MYTH_FACE_G4_VIDEO_METRICS=<optional path for the VIDEO-mode aggregates>
 //! cargo test --release -p myth_face_landmarker --features lance-graph --test admission -- --include-ignored --nocapture
 //! ```
 
@@ -30,6 +39,7 @@ use myth_face_landmarker::oracle::{DecodedModels, ModelSet};
 use myth_face_landmarker::topology::{LEFT_EYE, RIGHT_EYE};
 use myth_face_landmarker::{
     ExecutionPolicy, Face, FaceLandmarker, FaceLandmarkerConfig, FrameTimings, RgbFrame,
+    RunningMode, Timestamp,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -396,4 +406,247 @@ fn myth_against_independent_mediapipe_references() {
     assert!(worst(&e.aperture_px) < 0.2, "eyelid aperture");
     assert!(worst(&e.z_px) < 2.5, "depth");
     assert!(all.max < 0.07, "blendshapes");
+}
+
+/// Per-point pixel errors of Myth's landmarks against a reference frame.
+fn landmark_px_errors(face: &Face, refs: &Value, w: usize, h: usize) -> Vec<f64> {
+    let (wf, hf) = (w as f64, h as f64);
+    let theirs = refs.as_array().unwrap();
+    assert_eq!(theirs.len(), face.landmarks.len());
+    face.landmarks
+        .iter()
+        .zip(theirs)
+        .map(|(l, t)| {
+            (f64::from(l.x) * wf - f(&t[0]) * wf).hypot(f64::from(l.y) * hf - f(&t[1]) * hf)
+        })
+        .collect()
+}
+
+/// Which part of a clip a frame belongs to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Phase {
+    /// The clip's first frame: detector, no smoothing history.
+    First,
+    /// Later frames of the opening motion: tracked and smoothed.
+    Tracked,
+    /// Frames after the blank gap: re-detected, then tracked again.
+    Returned,
+}
+
+#[derive(Default)]
+struct VideoErrors {
+    lm_px: [Vec<f64>; 3],
+    iris_px: Vec<f64>,
+    eyelid_px: Vec<f64>,
+    blend: Vec<f64>,
+    tracked_ns: Vec<f64>,
+    mediapipe_ns: Vec<f64>,
+    /// Myth against itself with the clip's first frame one level brighter:
+    /// how far a tiny input difference travels through the tracking loop.
+    self_px: [Vec<f64>; 3],
+}
+
+/// Every channel one level brighter (saturating at 255).
+fn brighter(rgb: &[u8]) -> Vec<u8> {
+    rgb.iter().map(|v| v.saturating_add(1)).collect()
+}
+
+/// Pixel distance between two landmark sets of the same frame.
+fn landmark_px_distance(a: &Face, b: &Face, w: usize, h: usize) -> Vec<f64> {
+    a.landmarks
+        .iter()
+        .zip(&b.landmarks)
+        .map(|(p, q)| (f64::from(p.x - q.x) * w as f64).hypot(f64::from(p.y - q.y) * h as f64))
+        .collect()
+}
+
+#[test]
+#[ignore = "needs MYTH_FACE_MODELS and MYTH_FACE_G4_DIR (face-derived, not committed)"]
+fn video_mode_against_independent_mediapipe_references() {
+    let dir = env_dir("MYTH_FACE_G4_DIR");
+    let refs: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("video_references.json")).unwrap()).unwrap();
+    let mut cfg = FaceLandmarkerConfig::float16_v1(ExecutionPolicy::Oracle);
+    cfg.options.output_face_blendshapes = true;
+    cfg.options.running_mode = RunningMode::Video;
+    let names = cfg.blendshapes.output_names.clone();
+    let bytes = ModelSet::read_dir(&env_dir("MYTH_FACE_MODELS"), &cfg).unwrap();
+    let models = DecodedModels::decode(&cfg, &bytes).unwrap();
+    let eyelids = eyelid_points();
+
+    let mut e = VideoErrors::default();
+    let (mut frames_total, mut agree, mut detector_runs) = (0usize, 0usize, 0usize);
+    let mut detector_frames: BTreeSet<Vec<u64>> = BTreeSet::new();
+    let clips = refs["clips"].as_array().unwrap();
+    for clip in clips {
+        // One fresh landmarker per clip, as MediaPipe had.
+        let mut lm = FaceLandmarker::prepare(cfg.clone(), &models).unwrap();
+        let mut twin = FaceLandmarker::prepare(cfg.clone(), &models).unwrap();
+        let id = clip["id"].as_str().unwrap();
+        let mut ran = Vec::new();
+        let mut seen_blank = false;
+        let mut first_face = true;
+        for r in clip["frames"].as_array().unwrap() {
+            let i = r["frame"].as_u64().unwrap();
+            let (w, h, rgb) = read_ppm(&dir.join("video").join(id).join(format!("{i:03}.ppm")));
+            assert_eq!(
+                myth_face_landmarker::identity::hex(&Sha256::digest(&rgb)),
+                r["pixels_sha256"].as_str().unwrap(),
+                "{id}/{i}: pixels differ from the ones MediaPipe saw"
+            );
+            let frame = RgbFrame::packed(w, h, &rgb).unwrap();
+            // MediaPipe takes whole milliseconds; the same instant in ns.
+            let t = Timestamp(r["timestamp_ms"].as_u64().unwrap() * 1_000_000);
+            let out = lm.detect_for_video(&frame, t).unwrap();
+            assert_eq!(out.policy(), ExecutionPolicy::Oracle);
+            let twin_out = if i == 0 {
+                let lifted = brighter(&rgb);
+                twin.detect_for_video(&RgbFrame::packed(w, h, &lifted).unwrap(), t)
+            } else {
+                twin.detect_for_video(&frame, t)
+            }
+            .unwrap();
+            frames_total += 1;
+            if out.detector_ran {
+                detector_runs += 1;
+                ran.push(i);
+            }
+            let theirs = !r["landmarks"].is_null();
+            let ours = out.faces.first();
+            agree += usize::from(theirs == ours.is_some());
+            if r["kind"] == "blank" {
+                seen_blank = true;
+            }
+            let (true, Some(face)) = (theirs, ours) else {
+                continue;
+            };
+            let phase = if first_face {
+                Phase::First
+            } else if seen_blank {
+                Phase::Returned
+            } else {
+                Phase::Tracked
+            };
+            first_face = false;
+            if let Some(other) = twin_out.faces.first() {
+                e.self_px[phase as usize].extend(landmark_px_distance(face, other, w, h));
+            }
+            let err = landmark_px_errors(face, &r["landmarks"], w, h);
+            if std::env::var_os("MYTH_FACE_G4_TRACE").is_some() {
+                // How far smoothing moved Myth's landmarks, next to the error.
+                let moved = face.unsmoothed_landmarks.as_ref().map_or(0.0, |u| {
+                    u.iter()
+                        .zip(&face.landmarks)
+                        .map(|(a, b)| {
+                            (f64::from(a.x - b.x) * w as f64).hypot(f64::from(a.y - b.y) * h as f64)
+                        })
+                        .sum::<f64>()
+                        / u.len() as f64
+                });
+                println!(
+                    "  {id}/{i:03} {phase:?}: error mean {:.4} max {:.4} px; smoothing moved {moved:.4} px",
+                    err.iter().sum::<f64>() / err.len() as f64,
+                    err.iter().copied().fold(0.0, f64::max)
+                );
+            }
+            e.iris_px.extend(&err[468..478]);
+            e.eyelid_px.extend(eyelids.iter().map(|&k| err[k]));
+            e.lm_px[phase as usize].extend(err);
+            let b = face.blendshapes.as_ref().unwrap();
+            for n in &names {
+                e.blend
+                    .push((f64::from(b.get(n).unwrap()) - f(&r["blendshapes"][n.as_str()])).abs());
+            }
+            if !out.detector_ran {
+                e.tracked_ns.push(out.timings.total_ns as f64);
+            }
+            e.mediapipe_ns.push(f(&r["mediapipe_ns"]));
+        }
+        detector_frames.insert(ran);
+    }
+
+    let all_lm: Vec<f64> = e.lm_px.iter().flatten().copied().collect();
+    let rows: Vec<(&str, &str, Summary)> = vec![
+        ("landmark error, all frames", "px", summarize(&all_lm)),
+        ("landmark error, first frame", "px", summarize(&e.lm_px[0])),
+        ("landmark error, tracked", "px", summarize(&e.lm_px[1])),
+        ("landmark error, after return", "px", summarize(&e.lm_px[2])),
+        ("iris error", "px", summarize(&e.iris_px)),
+        ("eyelid contour error", "px", summarize(&e.eyelid_px)),
+        ("blendshape |error|", "", summarize(&e.blend)),
+        (
+            "myth vs myth+1, first frame",
+            "px",
+            summarize(&e.self_px[0]),
+        ),
+        ("myth vs myth+1, tracked", "px", summarize(&e.self_px[1])),
+        (
+            "myth vs myth+1, after return",
+            "px",
+            summarize(&e.self_px[2]),
+        ),
+        ("myth tracked frame", "ns", summarize(&e.tracked_ns)),
+        ("mediapipe VIDEO frame", "ns", summarize(&e.mediapipe_ns)),
+    ];
+    println!(
+        "G4 VIDEO [{}] vs MediaPipe {}: {} clips, {} frames; presence agrees on {}; Myth detector ran on {} frames, per clip at {:?}",
+        ExecutionPolicy::Oracle.label(),
+        refs["mediapipe"].as_str().unwrap(),
+        clips.len(),
+        frames_total,
+        agree,
+        detector_runs,
+        detector_frames
+    );
+    for (name, unit, s) in &rows {
+        println!("{}", s.line(name, unit));
+    }
+
+    if let Some(p) = std::env::var_os("MYTH_FACE_G4_VIDEO_METRICS") {
+        let metrics = json!({
+            "policy": ExecutionPolicy::Oracle.label(),
+            "mediapipe": refs["mediapipe"],
+            "task_sha256": refs["task_sha256"],
+            "plan": refs["plan"],
+            "frame_ms": refs["frame_ms"],
+            "clips": clips.len(),
+            "frames": frames_total,
+            "presence_agrees": agree,
+            "detector_runs": detector_runs,
+            "detector_frames_per_clip": detector_frames.iter().collect::<Vec<_>>(),
+            "metrics": rows.iter().map(|(n, u, s)| (format!("{n} {u}").trim().to_owned(), s.json()))
+                .collect::<serde_json::Map<_, _>>(),
+        });
+        std::fs::write(p, serde_json::to_vec_pretty(&metrics).unwrap()).unwrap();
+    }
+
+    assert_eq!(agree, frames_total, "presence disagrees with MediaPipe");
+    assert_ne!(e.lm_px[1].len(), 0, "no tracked frame was compared");
+    // G3 behaviour on every clip: the detector runs on the first frame; the
+    // first blank frame still tracks (and loses the face); the remaining blank
+    // frames and the return frame detect; tracked frames never do.
+    let motion = refs["plan"]["motion"].as_u64().unwrap();
+    let blank = refs["plan"]["blank"].as_u64().unwrap();
+    let expected: Vec<u64> = std::iter::once(0)
+        .chain(motion + 1..=motion + blank)
+        .collect();
+    assert_eq!(
+        detector_frames.into_iter().collect::<Vec<_>>(),
+        vec![expected],
+        "detector schedule"
+    );
+    // Losing the face clears tracking and smoothing: after the return, Myth
+    // and its one-level-brighter twin are bit-identical again.
+    assert!(
+        e.self_px[2].iter().all(|&d| d == 0.0),
+        "state survived the loss"
+    );
+    // Fresh detections agree with MediaPipe as closely as IMAGE mode does.
+    let worst = |v: &[f64]| summarize(v).max;
+    assert!(worst(&e.lm_px[0]) < 0.05, "first frame");
+    // Tracked frames: within Myth's own sensitivity to a one-level change of
+    // the first frame (measured above), with about 2× headroom on the first run.
+    assert!(summarize(&e.lm_px[1]).p95 < 0.45, "tracked p95");
+    assert!(worst(&all_lm) < 5.0, "tracked max");
+    assert!(worst(&e.blend) < 0.4, "blendshapes");
 }
