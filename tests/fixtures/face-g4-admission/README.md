@@ -192,16 +192,45 @@ same clip with only the first frame made one level brighter:
 - presence agrees on every frame;
 - the detector runs exactly when the previous frame left no face to track
   (on these clips, the frames listed above);
-- after the return, Myth and its twin are identical;
-- first-frame landmark error stays below 0.05 px;
-- the tracked-frame p95 is at most 1.25 times Myth's own one-level
-  sensitivity on the same clips;
-- the tracked-frame maximum is at most 2 times that sensitivity;
+- after the return, Myth and its twin are identical wherever they share a
+  detector history;
+- every frame whose face comes from that frame's detector (frame 0, the
+  return, any re-detection) stays below 0.05 px;
+- the p95 over every tracked frame, after the return included, is at most
+  1.25 times Myth's own one-level sensitivity;
+- the maximum over every tracked frame is at most 2 times that sensitivity;
 - every blendshape error stays below 0.5.
 
+**The sensitivity yardstick** is the twin's divergence on the opening motion,
+counted only on frames where the twin shares Myth's detector history since
+their last joint detector run. Frames where the control flow diverged, and
+frames where Myth and the twin disagree on presence, are counted and
+reported separately; they are not asserted to be zero, since a one-level
+change can legitimately flip a marginal frame. On both fixture sets so far,
+both counts are 0.
+
+**Per G3 segment** (the frames from one detector run to the next), the test
+also prints p95 and max for Myth against MediaPipe and for the twin. The
+twin's divergence does not decay within a segment, so the effective sample
+size is closer to the number of segments than to the number of frames.
+
 The tracked-frame bounds are relative, so they carry over to any fixture
-set. First runs, as a ratio to the sensitivity (p95, max): WIDER 0.74, 1.02;
-SFHQ-T2I SDXL 0.78, 1.22.
+set. First runs, as a ratio to the sensitivity (p95, max): WIDER 0.66, 1.03;
+SFHQ-T2I SDXL 0.63, 1.22.
+
+**Closed-eye lid contrast** (`oracle_lane.rs`,
+`blendshape_stage_keeps_the_closed_eye_lid_contrast`, runs in CI). The
+committed `blendshape-v2-oracle` corpus holds one closed-eye mesh twice:
+row 65 with a coarse lid and row 66 with a refined lid. For every
+coefficient whose reference response, row 66 − row 65 in u8 needles
+(`round_ties_even(255 · score)`), exceeds 2 codes, a Blendshape stage must
+keep the sign and stay within 2 codes. That is 19 coefficients, for example
+coefficient 9 at +189 and coefficient 1 at −74.
+
+The oracle lane passes all 19. A control with scores scaled by 0.1 fails all
+19. The check comes from lance-graph #2424 (EXO-631), where both coded
+Blendshape paths collapse this response; it is the first gate a coded lane
+has to pass.
 
 ## Licensed run: SFHQ-T2I, SDXL images
 
