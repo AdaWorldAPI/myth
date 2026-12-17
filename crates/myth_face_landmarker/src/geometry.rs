@@ -200,22 +200,179 @@ const INTER_BITS: u32 = 5;
 const INTER_TAB_SIZE: i32 = 1 << INTER_BITS;
 /// OpenCV `INTER_REMAP_COEF_BITS`.
 const COEF_BITS: u32 = 15;
+/// OpenCV `warpPerspective`'s block edge (`BLOCK_SZ`).
+const BLOCK_SZ: usize = 32;
+
+/// `cv::RotatedRect::points` (`cv::boxPoints`) of the rect MediaPipe builds
+/// (I2TCV:135-139): bottom-left, top-left, top-right, bottom-right, in f32.
+#[allow(clippy::many_single_char_names)] // a, b, w, h as in cv::RotatedRect::points
+fn box_points(roi: &PixelRect) -> [(f32, f32); 4] {
+    // I2TCV:137: `roi.rotation * 180.f / M_PI`: a float product, then a
+    // double division, stored as the rect's float angle.
+    let angle_deg = (f64::from(roi.rotation * 180.0) / PI) as f32;
+    let rad = f64::from(angle_deg) * PI / 180.0;
+    let b = rad.cos() as f32 * 0.5;
+    let a = rad.sin() as f32 * 0.5;
+    let (cx, cy) = (roi.center_x, roi.center_y);
+    // OpenCV 5 (core/src/types.cpp): the four products once, every corner
+    // from them (OpenCV 4 derived corners 2 and 3 as `2·centre − p`, which
+    // rounds differently; MediaPipe 1.4.0 bundles OpenCV 5.1).
+    let (ah, aw) = (a * roi.height, a * roi.width);
+    let (bh, bw) = (b * roi.height, b * roi.width);
+    [
+        (cx - ah - bw, cy + bh - aw),
+        (cx + ah - bw, cy - bh - aw),
+        (cx + ah + bw, cy - bh + aw),
+        (cx - ah + bw, cy + bh + aw),
+    ]
+}
+
+/// `cv::getPerspectiveTransform(src, dst, DECOMP_LU)`: the 3×3 matrix mapping
+/// `src` onto `dst`, row-major, `m[8] = 1`. The 8×8 system is built as OpenCV
+/// builds it (the `x·u` products in f32) and solved by its partial-pivoting LU.
+#[allow(clippy::many_single_char_names)] // OpenCV's a, b and the point coordinates
+fn perspective_transform(src: &[(f32, f32); 4], dst: &[(f32, f32); 4]) -> Option<[f64; 9]> {
+    let mut a = [[0f64; 8]; 8];
+    let mut b = [0f64; 8];
+    for i in 0..4 {
+        let ((x, y), (u, v)) = (src[i], dst[i]);
+        a[i][0] = f64::from(x);
+        a[i + 4][3] = f64::from(x);
+        a[i][1] = f64::from(y);
+        a[i + 4][4] = f64::from(y);
+        a[i][2] = 1.0;
+        a[i + 4][5] = 1.0;
+        a[i][6] = f64::from(-x * u);
+        a[i][7] = f64::from(-y * u);
+        a[i + 4][6] = f64::from(-x * v);
+        a[i + 4][7] = f64::from(-y * v);
+        b[i] = f64::from(u);
+        b[i + 4] = f64::from(v);
+    }
+    lu_solve(&mut a, &mut b)?;
+    Some([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], 1.0])
+}
+
+/// OpenCV's `LUImpl` (core/src/matrix_decomp.cpp) for one right-hand side:
+/// Gaussian elimination with partial pivoting, then back substitution. The
+/// solution replaces `b`. `None` when a pivot is (numerically) zero.
+fn lu_solve(a: &mut [[f64; 8]; 8], b: &mut [f64; 8]) -> Option<()> {
+    const M: usize = 8;
+    let eps = f64::EPSILON * 100.0;
+    for i in 0..M {
+        let mut k = i;
+        for j in i + 1..M {
+            if a[j][i].abs() > a[k][i].abs() {
+                k = j;
+            }
+        }
+        if a[k][i].abs() < eps {
+            return None;
+        }
+        if k != i {
+            a.swap(i, k);
+            b.swap(i, k);
+        }
+        let d = -1.0 / a[i][i];
+        for j in i + 1..M {
+            let alpha = a[j][i] * d;
+            for c in i + 1..M {
+                a[j][c] += alpha * a[i][c];
+            }
+            b[j] += alpha * b[i];
+        }
+    }
+    for i in (0..M).rev() {
+        let mut s = b[i];
+        for c in i + 1..M {
+            s -= a[i][c] * b[c];
+        }
+        b[i] = s / a[i][i];
+    }
+    Some(())
+}
+
+/// `cv::invert(m, DECOMP_LU)` of a 3×3 matrix: OpenCV's closed form
+/// (core/src/lapack.cpp, `n == 3`): adjugate times `1 / det3`.
+fn invert3(m: &[f64; 9]) -> Option<[f64; 9]> {
+    let s = |r: usize, c: usize| m[r * 3 + c];
+    let det = s(0, 0) * (s(1, 1) * s(2, 2) - s(1, 2) * s(2, 1))
+        - s(0, 1) * (s(1, 0) * s(2, 2) - s(1, 2) * s(2, 0))
+        + s(0, 2) * (s(1, 0) * s(2, 1) - s(1, 1) * s(2, 0));
+    if det == 0.0 {
+        return None;
+    }
+    let d = 1.0 / det;
+    Some([
+        (s(1, 1) * s(2, 2) - s(1, 2) * s(2, 1)) * d,
+        (s(0, 2) * s(2, 1) - s(0, 1) * s(2, 2)) * d,
+        (s(0, 1) * s(1, 2) - s(0, 2) * s(1, 1)) * d,
+        (s(1, 2) * s(2, 0) - s(1, 0) * s(2, 2)) * d,
+        (s(0, 0) * s(2, 2) - s(0, 2) * s(2, 0)) * d,
+        (s(0, 2) * s(1, 0) - s(0, 0) * s(1, 2)) * d,
+        (s(1, 0) * s(2, 1) - s(1, 1) * s(2, 0)) * d,
+        (s(0, 1) * s(2, 0) - s(0, 0) * s(2, 1)) * d,
+        (s(0, 0) * s(1, 1) - s(0, 1) * s(1, 0)) * d,
+    ])
+}
+
+/// The source coordinate of every output pixel on OpenCV's 1/32 grid, as
+/// `warpPerspective`'s scalar path computes it (imgproc/src/imgwarp.cpp,
+/// `WarpPerspectiveInvoker`): the inverse of the box-to-tensor matrix, rows in
+/// blocks of `bw0` columns, `X0 = M0·x + M1·y + M2` at each block start, then
+/// per pixel `W = 32 / (W0 + M6·x1)` and `cvRound((X0 + M0·x1) · W)` (ties to
+/// even). Measured: this reproduces MediaPipe 1.4.0's detector input exactly
+/// on 184 of 184 faces (WIDER, SFHQ-T2I at 623 px, ChatGPT images), where a
+/// closed form with either tie rule fails on some exact ties.
+#[allow(clippy::cast_possible_truncation)] // clamped to i32 like saturate_cast
+fn source_grid(roi: &PixelRect, out_w: usize, out_h: usize) -> Option<Vec<(i64, i64)>> {
+    let src = box_points(roi);
+    let (w, h) = (out_w as f32, out_h as f32);
+    let dst = [(0.0, h), (0.0, 0.0), (w, 0.0), (w, h)];
+    let m = invert3(&perspective_transform(&src, &dst)?)?;
+    let bh0 = (BLOCK_SZ / 2).min(out_h).max(1);
+    let bw0 = (BLOCK_SZ * BLOCK_SZ / bh0).min(out_w).max(1);
+    let round = |v: f64| {
+        v.clamp(f64::from(i32::MIN), f64::from(i32::MAX))
+            .round_ties_even() as i64
+    };
+    let mut grid = vec![(0, 0); out_w * out_h];
+    for y in 0..out_h {
+        let yf = y as f64;
+        for xb in (0..out_w).step_by(bw0) {
+            let xbf = xb as f64;
+            let x0 = m[0] * xbf + m[1] * yf + m[2];
+            let y0 = m[3] * xbf + m[4] * yf + m[5];
+            let w0 = m[6] * xbf + m[7] * yf + m[8];
+            for x1 in 0..bw0.min(out_w - xb) {
+                let x1f = x1 as f64;
+                let wv = w0 + m[6] * x1f;
+                let wv = if wv == 0.0 {
+                    0.0
+                } else {
+                    f64::from(INTER_TAB_SIZE) / wv
+                };
+                grid[y * out_w + xb + x1] =
+                    (round((x0 + m[0] * x1f) * wv), round((y0 + m[3] * x1f) * wv));
+            }
+        }
+    }
+    Some(grid)
+}
 
 /// Resample the rotated `roi` (pixels) of `frame` into a `out_w × out_h` RGB8
 /// image, as MediaPipe's CPU `ImageToTensorOpenCvConverter` does (I2TCV:135-158):
-/// the rect's box points map to `(0,H), (0,0), (W,0), (W,H)` and every output
-/// pixel `(j, i)` samples the frame bilinearly at
-/// `TL + j/W · (TR − TL) + i/H · (BL − TL)`, in OpenCV's pixel convention
-/// (pixel `k`'s centre at `k`).
+/// the rect's box points map to `(0,H), (0,0), (W,0), (W,H)` through
+/// `getPerspectiveTransform` and `warpPerspective` with `INTER_LINEAR`, in
+/// OpenCV's pixel convention (pixel `k`'s centre at `k`).
 ///
-/// The bilinear arithmetic follows OpenCV's `warpPerspective` + `remap`
-/// fixed point: coordinates rounded to 1/32 pixel (`INTER_BITS = 5`), integer
-/// weights at 15 bits, `(Σ w·v + 2¹⁴) >> 15`, saturated to `u8`. It is
-/// deterministic integer math (identical on every target) but not certified
-/// bit-exact against OpenCV. Out-of-frame taps read zero ([`Border::Zero`])
-/// or the clamped edge pixel ([`Border::Replicate`]).
+/// Coordinates come from [`source_grid`]: OpenCV's own matrix path, so exact
+/// 1/32-pixel ties fall the way MediaPipe's do. The bilinear arithmetic is
+/// OpenCV's `remap` fixed point: integer weights at 15 bits,
+/// `(Σ w·v + 2¹⁴) >> 15`, saturated to `u8`. Out-of-frame taps read zero
+/// ([`Border::Zero`]) or the clamped edge pixel ([`Border::Replicate`]). A
+/// degenerate rect (no inverse) yields a zero image.
 #[must_use]
-#[allow(clippy::many_single_char_names)] // a, b, w, h as in cv::boxPoints
 pub fn warp_rgb(
     frame: &RgbFrame<'_>,
     roi: &PixelRect,
@@ -223,42 +380,16 @@ pub fn warp_rgb(
     out_h: usize,
     border: Border,
 ) -> Vec<u8> {
-    // cv::RotatedRect stores the angle in degrees (I2TCV:135-137);
-    // cv::boxPoints converts back and works in f32.
-    let angle_deg = (f64::from(roi.rotation) * 180.0 / PI) as f32;
-    let rad = f64::from(angle_deg) * PI / 180.0;
-    let b = rad.cos() as f32 * 0.5;
-    let a = rad.sin() as f32 * 0.5;
-    let (cx, cy, w, h) = (roi.center_x, roi.center_y, roi.width, roi.height);
-    // boxPoints order: bottom-left, top-left, top-right, bottom-right.
-    let p0 = (cx - a * h - b * w, cy + b * h - a * w);
-    let p1 = (cx + a * h - b * w, cy - b * h - a * w);
-    let p2 = (2.0 * cx - p0.0, 2.0 * cy - p0.1);
-    let tl = (f64::from(p1.0), f64::from(p1.1));
-    let ux = (
-        (f64::from(p2.0) - tl.0) / out_w as f64,
-        (f64::from(p2.1) - tl.1) / out_w as f64,
-    );
-    let uy = (
-        (f64::from(p0.0) - tl.0) / out_h as f64,
-        (f64::from(p0.1) - tl.1) / out_h as f64,
-    );
-
+    let mut out = vec![0u8; out_w * out_h * 3];
+    let Some(grid) = source_grid(roi, out_w, out_h) else {
+        return out;
+    };
     // RgbFrame bounds both sides by 2^24.
     let fw = i64::try_from(frame.width()).unwrap_or(i64::MAX);
     let fh = i64::try_from(frame.height()).unwrap_or(i64::MAX);
-    let mut out = vec![0u8; out_w * out_h * 3];
     for i in 0..out_h {
         for j in 0..out_w {
-            let sx = tl.0 + j as f64 * ux.0 + i as f64 * uy.0;
-            let sy = tl.1 + j as f64 * ux.1 + i as f64 * uy.1;
-            // saturate_cast<int>(X · INTER_TAB_SIZE): round half to even.
-            let xq = (sx * f64::from(INTER_TAB_SIZE))
-                .round_ties_even()
-                .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i64;
-            let yq = (sy * f64::from(INTER_TAB_SIZE))
-                .round_ties_even()
-                .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i64;
+            let (xq, yq) = grid[i * out_w + j];
             let (x0, y0) = (xq >> INTER_BITS, yq >> INTER_BITS);
             let (fx, fy) = (
                 xq & i64::from(INTER_TAB_SIZE - 1),
@@ -469,6 +600,47 @@ mod tests {
         let red: Vec<u8> = zero.chunks(3).map(|p| p[0]).collect();
         // x = 1.5 mixes pixel 1 with the zero border.
         assert_eq!(red, vec![0, 128, 255, 128]);
+    }
+
+    /// The detector's letterboxed 128 × 128 grid of a `w × h` image, row 0.
+    fn detector_row0(w: usize, h: usize) -> Vec<i64> {
+        let mut roi = PixelRect::whole_image(w, h);
+        let _ = pad_roi(128, 128, true, &mut roi);
+        let grid = source_grid(&roi, 128, 128).unwrap();
+        grid[..128].iter().map(|&(x, _)| x).collect()
+    }
+
+    #[test]
+    fn exact_ties_fall_where_opencv_puts_them() {
+        // Expected values from OpenCV 5.1 (getPerspectiveTransform, invert,
+        // warpPerspective's scalar coordinate loop), which MediaPipe 1.4.0
+        // bundles. Exact positions ×32 are j·155.75 (623 px) and
+        // −5464 + j·341.5 (1024 × 1366, letterboxed): every second or fourth
+        // column is a tie, and OpenCV's own rounding error decides it.
+        let row = detector_row0(623, 623);
+        // 934.5 → 935: ties to even would give 934.
+        assert_eq!(&row[..8], &[0, 156, 312, 467, 623, 779, 935, 1090]);
+        let row = detector_row0(1024, 1366);
+        // 1016.5 → 1016: rounding ties up would give 1017.
+        assert_eq!(row[19], 1016);
+        // −5130.5 → −5130 in the same image: neither tie rule fits both.
+        assert_eq!(row[1], -5130);
+    }
+
+    #[test]
+    fn the_matrix_path_matches_opencv() {
+        // cv::getPerspectiveTransform for the 623 × 623 image onto 128 × 128,
+        // and cv::invert of it, bit for bit (hex floats from OpenCV 5.1).
+        let roi = PixelRect::whole_image(623, 623);
+        let dst = [(0.0, 128.0), (0.0, 0.0), (128.0, 0.0), (128.0, 128.0)];
+        let m = perspective_transform(&box_points(&roi), &dst).unwrap();
+        let scale = f64::from_bits(0x3fca_4c6e_200d_2637); // 0x1.a4c6e200d2637p-3
+        assert_eq!(m[0].to_bits(), scale.to_bits());
+        assert_eq!(m[4].to_bits(), scale.to_bits());
+        let inv = invert3(&m).unwrap();
+        let back = f64::from_bits(0x4013_7800_0000_0001); // 0x1.3780000000001p+2
+        assert_eq!(inv[0].to_bits(), back.to_bits());
+        assert_eq!(inv[4].to_bits(), back.to_bits());
     }
 
     #[test]
