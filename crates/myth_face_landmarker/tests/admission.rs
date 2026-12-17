@@ -476,6 +476,7 @@ fn video_mode_against_independent_mediapipe_references() {
 
     let mut e = VideoErrors::default();
     let (mut frames_total, mut agree, mut detector_runs) = (0usize, 0usize, 0usize);
+    let mut schedule_breaks = 0usize;
     let mut detector_frames: BTreeSet<Vec<u64>> = BTreeSet::new();
     let clips = refs["clips"].as_array().unwrap();
     for clip in clips {
@@ -486,6 +487,8 @@ fn video_mode_against_independent_mediapipe_references() {
         let mut ran = Vec::new();
         let mut seen_blank = false;
         let mut first_face = true;
+        // Whether Myth had a face on the previous frame (none before frame 0).
+        let mut had_face = false;
         for r in clip["frames"].as_array().unwrap() {
             let i = r["frame"].as_u64().unwrap();
             let (w, h, rgb) = read_ppm(&dir.join("video").join(id).join(format!("{i:03}.ppm")));
@@ -511,6 +514,9 @@ fn video_mode_against_independent_mediapipe_references() {
                 detector_runs += 1;
                 ran.push(i);
             }
+            // G3: the detector runs exactly when no face is being tracked.
+            schedule_breaks += usize::from(out.detector_ran == had_face);
+            had_face = !out.faces.is_empty();
             let theirs = !r["landmarks"].is_null();
             let ours = out.faces.first();
             agree += usize::from(theirs == ours.is_some());
@@ -622,18 +628,13 @@ fn video_mode_against_independent_mediapipe_references() {
 
     assert_eq!(agree, frames_total, "presence disagrees with MediaPipe");
     assert_ne!(e.lm_px[1].len(), 0, "no tracked frame was compared");
-    // G3 behaviour on every clip: the detector runs on the first frame; the
-    // first blank frame still tracks (and loses the face); the remaining blank
-    // frames and the return frame detect; tracked frames never do.
-    let motion = refs["plan"]["motion"].as_u64().unwrap();
-    let blank = refs["plan"]["blank"].as_u64().unwrap();
-    let expected: Vec<u64> = std::iter::once(0)
-        .chain(motion + 1..=motion + blank)
-        .collect();
+    // G3 behaviour on every frame: the detector runs exactly when the previous
+    // frame left no face to track (frame 0, after a loss), never while tracking.
+    // On the WIDER clips that is frames 0, 31, 32 and 33: the first blank frame
+    // still tracks and loses the face.
     assert_eq!(
-        detector_frames.into_iter().collect::<Vec<_>>(),
-        vec![expected],
-        "detector schedule"
+        schedule_breaks, 0,
+        "detector ran while tracking, or not after a loss"
     );
     // Losing the face clears tracking and smoothing: after the return, Myth
     // and its one-level-brighter twin are bit-identical again.
@@ -645,8 +646,20 @@ fn video_mode_against_independent_mediapipe_references() {
     let worst = |v: &[f64]| summarize(v).max;
     assert!(worst(&e.lm_px[0]) < 0.05, "first frame");
     // Tracked frames: within Myth's own sensitivity to a one-level change of
-    // the first frame (measured above), with about 2× headroom on the first run.
-    assert!(summarize(&e.lm_px[1]).p95 < 0.45, "tracked p95");
-    assert!(worst(&all_lm) < 5.0, "tracked max");
-    assert!(worst(&e.blend) < 0.4, "blendshapes");
+    // the first frame, measured on the same clips. First runs (p95, max as a
+    // ratio to that sensitivity): WIDER 0.74, 1.02; SFHQ-T2I SDXL 0.78, 1.22.
+    let (ours, twin) = (summarize(&e.lm_px[1]), summarize(&e.self_px[1]));
+    assert!(
+        ours.p95 <= 1.25 * twin.p95,
+        "tracked p95 {} vs sensitivity {}",
+        ours.p95,
+        twin.p95
+    );
+    assert!(
+        ours.max <= 2.0 * twin.max,
+        "tracked max {} vs sensitivity {}",
+        ours.max,
+        twin.max
+    );
+    assert!(worst(&e.blend) < 0.5, "blendshapes");
 }

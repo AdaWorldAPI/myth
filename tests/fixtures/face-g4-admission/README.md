@@ -7,11 +7,21 @@ are derived from them, so they are never committed.
 | --- | --- | --- |
 | Reference generator, IMAGE mode | `reference.py image` | Selects single-face WIDER FACE validation images, decodes each once with Pillow, and runs MediaPipe 1.4.0 `FaceDetector` and `FaceLandmarker` (IMAGE mode, blendshapes on) on those pixels. It writes `NNNN.ppm` and `references.json` to a directory outside the repository. |
 | Reference generator, VIDEO mode | `reference.py video` | Turns the first single-face images into short clips and runs MediaPipe's `FaceLandmarker` in VIDEO mode on them, one fresh instance per clip. It writes `video/<clip>/<frame>.ppm` and `video_references.json`. |
+| Licensed fixtures | `fixtures.py sfhq-t2i`, `fixtures.py commons` | Builds an image directory with a `manifest.json` that records each image's source, licence and SHA-256. `reference.py` reads such a directory in place of a WIDER root. |
 | Comparison | `crates/myth_face_landmarker/tests/admission.rs` (two ignored tests) | Runs Myth on the same pixels, after checking their SHA-256, and prints the aggregate metrics below. It can also write them as JSON. |
 
-WIDER FACE is licensed for non-commercial research. This is a proof of
-concept on that basis. For production admission, licensed or synthetic
-fixtures replace it, and the harness stays the same.
+WIDER FACE is licensed for non-commercial research, so it serves only as a
+proof of concept. The licensed fixtures below run through the same harness.
+
+## Licensed fixtures
+
+| Source | Licence | Status |
+| --- | --- | --- |
+| **SFHQ-T2I, SDXL images** (`fixtures.py sfhq-t2i`) | Dataset: MIT, per its Kaggle page (`selfishgene/sfhq-t2i-synthetic-faces-from-text-2-image-models`). Generator: SDXL 1.0, CreativeML Open RAIL++-M, which says "Licensor claims no rights in the Output". These are synthetic faces, not real people. | Measured below: 69 images and 8 clips, from the mirror's `tiny-sample.zip`. |
+| SFHQ-T2I, FLUX.1 images | Dataset: MIT. FLUX.1-dev and FLUX.1-pro output terms are not yet read (the FLUX.1-dev licence page is gated). | Excluded until those terms are read. |
+| **Wikimedia Commons** (`fixtures.py commons`) | Per file: CC0, public domain, CC BY or CC BY-SA, read from extmetadata, with author and page recorded. These are photographs of real people: the copyright is licensed, personality rights are not. | Fetcher works, but not measured yet. Commons rate-limited this container's shared egress (429, then a 600 s wait), and the default CC0 query mostly returns paintings. |
+| Microsoft Face Synthetics, DigiFace-1M | Research Use of Data Agreement: non-commercial only. | Rejected. |
+| SFHQ parts 1–4 | MIT/CC0 on Kaggle, but generated with StyleGAN2, which was trained on FFHQ (CC BY-NC-SA). | Not used. |
 
 ## Reproduce
 
@@ -22,6 +32,11 @@ python -I tests/fixtures/face-g4-admission/reference.py image \
     face_landmarker.task face_detector.tflite <out dir> --limit 100
 python -I tests/fixtures/face-g4-admission/reference.py video \
     <WIDER root> face_landmarker.task <out dir> --clips 8
+
+# or, licensed fixtures instead of WIDER (SOURCE = the fixture directory):
+python -I tests/fixtures/face-g4-admission/fixtures.py sfhq-t2i \
+    tiny-sample.zip <fixture dir> --generators SDXL
+python -I tests/fixtures/face-g4-admission/reference.py image <fixture dir> ...
 
 MYTH_FACE_MODELS=<bundle members> MYTH_FACE_G4_DIR=<out dir> \
 MYTH_FACE_G4_METRICS=<metrics.json> MYTH_FACE_G4_VIDEO_METRICS=<video_metrics.json> \
@@ -175,21 +190,84 @@ same clip with only the first frame made one level brighter:
 ### What the test checks
 
 - presence agrees on every frame;
-- the detector runs exactly on the frames listed above;
+- the detector runs exactly when the previous frame left no face to track
+  (on these clips, the frames listed above);
 - after the return, Myth and its twin are identical;
 - first-frame landmark error stays below 0.05 px;
-- tracked-frame p95 stays below 0.45 px;
-- every landmark error stays below 5 px;
-- every blendshape error stays below 0.4.
+- the tracked-frame p95 is at most 1.25 times Myth's own one-level
+  sensitivity on the same clips;
+- the tracked-frame maximum is at most 2 times that sensitivity;
+- every blendshape error stays below 0.5.
 
-These bounds are about twice the first run's values.
+The tracked-frame bounds are relative, so they carry over to any fixture
+set. First runs, as a ratio to the sensitivity (p95, max): WIDER 0.74, 1.02;
+SFHQ-T2I SDXL 0.78, 1.22.
+
+## Licensed run: SFHQ-T2I, SDXL images
+
+These are the 69 SDXL images of the SFHQ-T2I tiny sample, all 1024 × 1024.
+
+### IMAGE mode
+
+**Presence:** both find a face on 68 images and neither on 1. There are no
+disagreements. All 68 detection boxes are identical after MediaPipe's
+pixel conversion.
+
+| Metric (68 faces) | Mean | Median | p95 | Max |
+| --- | --- | --- | --- | --- |
+| Detection score, absolute error | 0.00000007 | 0.00000006 | 0.00000024 | 0.00000036 |
+| Detection keypoints, px | 0.00007 | 0.00006 | 0.00015 | 0.00026 |
+| Landmarks (478), px | 0.0038 | 0.0022 | 0.0132 | 0.0756 |
+| Iris, px | 0.0028 | 0.0016 | 0.0096 | 0.0298 |
+| Eyelids (32 points), px | 0.0023 | 0.0013 | 0.0081 | 0.0325 |
+| Eyelid aperture, px | 0.0012 | 0.0007 | 0.0036 | 0.0076 |
+| Depth, px | 0.0033 | 0.0017 | 0.0114 | 0.0536 |
+| Blendshapes, absolute error | 0.00002 | 0.000002 | 0.00013 | 0.0009 |
+
+Agreement is about an order of magnitude closer than on WIDER: these are
+large, sharp, frontal faces.
+
+| Median time | |
+| --- | --- |
+| Myth `oracle`, total | 532,166,897 ns |
+| MediaPipe | 14,882,487 ns |
+
+The images are 1024 × 1024, so the preprocessing crops are larger than on WIDER.
+
+### VIDEO mode: 8 clips, 328 frames
+
+**Presence** agrees on all 328 frames.
+
+**Detector schedule.** In clip 00 the face is lost again on return frames
+34 and 35, by both MediaPipe and Myth. The detector re-runs on exactly those
+frames, as the schedule rule requires.
+
+| Landmark error against MediaPipe, px | Median | p95 | Max |
+| --- | --- | --- | --- |
+| First frame | 0.0008 | 0.0032 | 0.0061 |
+| Tracked frames | 0.017 | 0.422 | 4.647 |
+| After the return | 0.0074 | 0.069 | 0.518 |
+| Blendshapes, absolute error | 0.00007 | 0.0064 | 0.261 |
+
+| Myth against its one-level-brighter twin, px | Median | p95 | Max |
+| --- | --- | --- | --- |
+| Tracked frames | 0.023 | 0.544 | 3.823 |
+| After the return | 0 | 0 | 0 |
+
+As on WIDER, the tracked-frame differences to MediaPipe stay within Myth's
+own sensitivity to a one-level change of the first frame. After the face
+returns, Myth and its twin are identical again.
 
 ## Not yet covered
 
 - **u8 / Codec9 substrate.** It is consumed once EXO-631 admits it in
   lance-graph. It then runs through this same harness as a new
   `ExecutionPolicy`, measured against the same references.
-- **Production fixtures.** Licensed or synthetic faces replace WIDER FACE.
-  Real camera footage replaces the synthetic clips.
+- **More licensed fixtures:**
+  - Wikimedia Commons photographs, once the rate limit allows and the query
+    is tuned to photographs;
+  - the FLUX.1 SFHQ-T2I images, once their output terms are read;
+  - the larger SFHQ-T2I samples;
+  - real camera footage in place of the synthetic clips.
 - **LIVE_STREAM mode.** Latest-wins dropping depends on wall-clock arrival, so
   it is covered by G3's tests, not by references.
