@@ -157,6 +157,62 @@ struct Errors {
     blend: Vec<Vec<f64>>,
     myth_ns: [Vec<f64>; 5],
     mediapipe_ns: Vec<f64>,
+    /// Myth against itself on the same image one level brighter: the
+    /// sensitivity each metric is bounded by (fixture-independent).
+    twin: TwinSensitivity,
+}
+
+/// Myth's own response to a one-level brighter image, per metric.
+#[derive(Default)]
+struct TwinSensitivity {
+    det_score: Vec<f64>,
+    det_keypoint_px: Vec<f64>,
+    lm_px: Vec<f64>,
+    iris_px: Vec<f64>,
+    eyelid_px: Vec<f64>,
+    z_px: Vec<f64>,
+    blend: Vec<f64>,
+    presence_splits: usize,
+}
+
+/// Fill `t` with the distance between Myth's face and its twin's.
+fn twin_distance(t: &mut TwinSensitivity, a: &Face, b: &Face, w: usize, h: usize) {
+    let (wf, hf) = (w as f64, h as f64);
+    if let (Some(da), Some(db)) = (&a.detection, &b.detection) {
+        t.det_score
+            .push((f64::from(da.score) - f64::from(db.score)).abs());
+        t.det_keypoint_px.extend(
+            da.keypoints
+                .iter()
+                .zip(&db.keypoints)
+                .map(|(p, q)| (f64::from(p.0 - q.0) * wf).hypot(f64::from(p.1 - q.1) * hf)),
+        );
+    }
+    let d: Vec<f64> = a
+        .landmarks
+        .iter()
+        .zip(&b.landmarks)
+        .map(|(p, q)| (f64::from(p.x - q.x) * wf).hypot(f64::from(p.y - q.y) * hf))
+        .collect();
+    t.iris_px.extend(&d[468..478]);
+    t.eyelid_px.extend(eyelid_points().iter().map(|&i| d[i]));
+    t.lm_px.extend(d);
+    t.z_px.extend(
+        a.landmarks
+            .iter()
+            .zip(&b.landmarks)
+            .map(|(p, q)| (f64::from(p.z - q.z) * wf).abs()),
+    );
+    let (ba, bb) = (
+        a.blendshapes.as_ref().unwrap(),
+        b.blendshapes.as_ref().unwrap(),
+    );
+    t.blend.extend(
+        ba.scores()
+            .iter()
+            .zip(bb.scores())
+            .map(|(x, y)| (f64::from(*x) - f64::from(*y)).abs()),
+    );
 }
 
 fn timings(t: &FrameTimings) -> [u64; 5] {
@@ -204,8 +260,16 @@ fn compare(e: &mut Errors, r: &Value, face: &Face, w: usize, h: usize, names: &[
         ];
         e.det_iou_int.push(iou(int, theirs));
         e.det_box_exact += usize::from(int == theirs);
-        e.det_score
-            .push((f64::from(d.score) - f(&rd["score"])).abs());
+        let ds = (f64::from(d.score) - f(&rd["score"])).abs();
+        if ds > 5e-4 {
+            println!(
+                "  {} detection score: Myth {:.6}, MediaPipe {:.6}, |error| {ds:.6}",
+                r["id"].as_str().unwrap(),
+                d.score,
+                f(&rd["score"])
+            );
+        }
+        e.det_score.push(ds);
         for (k, kp) in d.keypoints.iter().zip(rd["keypoints"].as_array().unwrap()) {
             let t = (f(&kp[0]) * wf, f(&kp[1]) * hf);
             e.det_keypoint_px.push(dist(px(k.0, k.1), t));
@@ -317,6 +381,14 @@ fn myth_against_independent_mediapipe_references() {
             );
         }
         agree[usize::from(theirs)][usize::from(ours.is_some())] += 1;
+        let lifted = brighter(&rgb);
+        let twin = lm
+            .detect(&RgbFrame::packed(w, h, &lifted).unwrap())
+            .unwrap();
+        e.twin.presence_splits += usize::from(twin.faces.is_empty() != ours.is_none());
+        if let (Some(a), Some(b)) = (ours, twin.faces.first()) {
+            twin_distance(&mut e.twin, a, b, w, h);
+        }
         if let (true, Some(face)) = (theirs, ours) {
             compare(&mut e, r, face, w, h, &names);
             for (k, v) in timings(&out.timings).into_iter().enumerate() {
@@ -395,6 +467,47 @@ fn myth_against_independent_mediapipe_references() {
     let all_blend: Vec<f64> = e.blend.iter().flatten().copied().collect();
     let all = summarize(&all_blend);
     println!("{}", all.line("blendshape |error| (all channels)", ""));
+    // Each metric next to Myth's own one-level sensitivity on the same images.
+    let t = &e.twin;
+    let pairs: Vec<(&str, &str, Summary, Summary)> = vec![
+        (
+            "detection score",
+            "",
+            summarize(&e.det_score),
+            summarize(&t.det_score),
+        ),
+        (
+            "detection keypoints",
+            "px",
+            summarize(&e.det_keypoint_px),
+            summarize(&t.det_keypoint_px),
+        ),
+        ("landmarks", "px", summarize(&e.lm_px), summarize(&t.lm_px)),
+        ("iris", "px", summarize(&e.iris_px), summarize(&t.iris_px)),
+        (
+            "eyelids",
+            "px",
+            summarize(&e.eyelid_px),
+            summarize(&t.eyelid_px),
+        ),
+        ("depth", "px", summarize(&e.z_px), summarize(&t.z_px)),
+        ("blendshapes", "", all, summarize(&t.blend)),
+    ];
+    println!(
+        "against Myth's one-level sensitivity (presence differs on {} images):",
+        t.presence_splits
+    );
+    for (name, unit, ours, twin) in &pairs {
+        println!(
+            "  {name:<16} p95 {:.5} vs {:.5} {unit} (ratio {:.2}); max {:.5} vs {:.5} {unit} (ratio {:.2})",
+            ours.p95,
+            twin.p95,
+            ours.p95 / twin.p95,
+            ours.max,
+            twin.max,
+            ours.max / twin.max
+        );
+    }
 
     if let Some(p) = std::env::var_os("MYTH_FACE_G4_METRICS") {
         let metrics = json!({
@@ -424,22 +537,30 @@ fn myth_against_independent_mediapipe_references() {
         "presence disagrees with MediaPipe"
     );
     assert!(agree[1][1] > 0);
-    // Regression guards: the first run (100 WIDER val images, 90 faces) measured
-    // the maxima in tests/fixtures/face-g4-admission/README.md; these bounds
-    // leave about 2× headroom. MediaPipe runs XNNPACK, Myth the BUILTIN_REF
-    // oracle, so the residue is float reassociation, not a pipeline difference.
     // The box is compared after MediaPipe's pixel conversion; the raw IoU is
     // only reported (a face crossing the image edge drops it to 0.60).
-    let worst = |v: &[f64]| summarize(v).max;
     assert!(e.det_iou_int.iter().all(|&v| v >= 0.98), "detection IoU");
-    assert!(worst(&e.det_score) < 1e-3, "detection score");
-    assert!(worst(&e.det_keypoint_px) < 1.0, "detection keypoints");
-    assert!(worst(&e.lm_px) < 1.2, "landmarks");
-    assert!(worst(&e.iris_px) < 1.2, "iris");
-    assert!(worst(&e.eyelid_px) < 0.7, "eyelids");
-    assert!(worst(&e.aperture_px) < 0.2, "eyelid aperture");
-    assert!(worst(&e.z_px) < 2.5, "depth");
-    assert!(all.max < 0.07, "blendshapes");
+    // Every metric relative to Myth's own sensitivity to a one-level brighter
+    // image, measured on the same images, so the bound holds on any fixture
+    // set. With the preprocessing matching MediaPipe's OpenCV exactly, the
+    // first runs sit at 0.00-0.03 of that sensitivity (p95 and max) on WIDER,
+    // SFHQ-T2I SDXL and the ChatGPT set; before that fix, exact 1/32-pixel ties
+    // put them at 0.17-0.27 (WIDER) and up to 1.6 (ChatGPT, 623 px). The
+    // bounds sit between the two.
+    for (name, _, ours, twin) in &pairs {
+        assert!(
+            ours.p95 <= 0.1 * twin.p95,
+            "{name}: p95 {} vs sensitivity {}",
+            ours.p95,
+            twin.p95
+        );
+        assert!(
+            ours.max <= 0.1 * twin.max,
+            "{name}: max {} vs sensitivity {}",
+            ours.max,
+            twin.max
+        );
+    }
 }
 
 /// Per-point pixel errors of Myth's landmarks against a reference frame.

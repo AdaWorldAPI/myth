@@ -5,7 +5,7 @@ selected images plus `manifest.json`, which records, per image, where it came
 from, under which licence, and its SHA-256. Nothing here is committed: the
 images are face images, and the manifest names their sources.
 
-Two sources, each with a licence that allows commercial use:
+Three sources, each with a licence that allows commercial use:
 
   sfhq-t2i  SFHQ-T2I (David Beniaguev), synthetic faces from text-to-image
             models. Dataset licence on Kaggle: MIT. Only images whose generator's
@@ -19,13 +19,21 @@ Two sources, each with a licence that allows commercial use:
             of real people: copyright is licensed, personality rights are not.
             One request at a time, honouring Retry-After.
 
+  local     Images the operator supplies, with one licence statement for the
+            set (for example ChatGPT image generation, where OpenAI's Terms of
+            Use assign the Output to the user). Each file's group is its name
+            without trailing digits (E03.png -> E); optional CSV files add
+            per-file columns, keyed by a `filename` column.
+
 Run with Python 3.11+ and Pillow (the mediapipe venv has both):
 
   python -I fixtures.py sfhq-t2i SAMPLE_ZIP OUT [--generators SDXL] [--limit N]
   python -I fixtures.py commons OUT [--query Q] [--limit N] [--width PX]
+  python -I fixtures.py local SRC OUT --source S --licence L [--meta CSV ...]
 """
 
 import argparse
+import csv
 import hashlib
 import html
 import io
@@ -201,9 +209,52 @@ def commons(a) -> None:
     )
 
 
+def local(a) -> None:
+    """Images the operator supplies (for example, generated to the prompt list
+    in README.md): every image in SRC, in file-name order, with one licence
+    statement for the set and optional per-file columns from CSV files."""
+    out = a.out
+    out.mkdir(parents=True, exist_ok=True)
+    meta: dict = {}
+    for csv_path in a.meta:
+        with csv_path.open(newline="") as f:
+            for row in csv.DictReader(f):
+                meta.setdefault(row.pop("filename"), {}).update(row)
+    entries = []
+    for path in sorted(a.src.iterdir()):
+        if path.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
+            continue
+        data = path.read_bytes()
+        Image.open(io.BytesIO(data)).verify()
+        (out / path.name).write_bytes(data)
+        entry = {
+            "file": path.name,
+            "sha256": sha256(data),
+            "group": path.stem.rstrip("0123456789"),
+            "licence": a.licence,
+        }
+        entry.update(meta.get(path.name, {}))
+        entries.append(entry)
+    write(out, entries, {"source": a.source, "licence": a.licence})
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="mode", required=True)
+    lo = sub.add_parser("local")
+    lo.add_argument("src", type=Path)
+    lo.add_argument("out", type=Path)
+    lo.add_argument("--source", required=True, help="where the images came from")
+    lo.add_argument(
+        "--licence", required=True, help="the licence statement for the set"
+    )
+    lo.add_argument(
+        "--meta",
+        type=Path,
+        nargs="*",
+        default=[],
+        help="CSV files with a filename column; other columns go into the manifest",
+    )
     s = sub.add_parser("sfhq-t2i")
     s.add_argument("zip", type=Path)
     s.add_argument("out", type=Path)
@@ -220,7 +271,7 @@ def main() -> None:
     c.add_argument("--width", type=int, default=1024)
     c.add_argument("--gap", type=float, default=2.0, help="seconds between requests")
     a = ap.parse_args()
-    {"sfhq-t2i": sfhq_t2i, "commons": commons}[a.mode](a)
+    {"sfhq-t2i": sfhq_t2i, "commons": commons, "local": local}[a.mode](a)
 
 
 if __name__ == "__main__":

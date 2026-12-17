@@ -22,6 +22,75 @@ proof of concept. The licensed fixtures below run through the same harness.
 | **Wikimedia Commons** (`fixtures.py commons`) | Per file: CC0, public domain, CC BY or CC BY-SA, read from extmetadata, with author and page recorded. These are photographs of real people: the copyright is licensed, personality rights are not. | Fetcher works, but not measured yet. Commons rate-limited this container's shared egress (429, then a 600 s wait), and the default CC0 query mostly returns paintings. |
 | Microsoft Face Synthetics, DigiFace-1M | Research Use of Data Agreement: non-commercial only. | Rejected. |
 | SFHQ parts 1–4 | MIT/CC0 on Kaggle, but generated with StyleGAN2, which was trained on FFHQ (CC BY-NC-SA). | Not used. |
+| **ChatGPT-generated images** (`fixtures.py local`) | OpenAI Terms of Use, effective 2026-01-01: "you … own the Output". The only model-related restriction is on developing competing models. EEA, Swiss and UK users fall under the EU terms. Synthetic faces, supplied by the operator. | Measured below: 61 images. |
+
+## Preprocessing parity: the exact OpenCV warp
+
+**Finding (operator-supplied ChatGPT images, 623 px):** the gap to MediaPipe
+was 50 times larger than on the other fixtures. The cause was Myth's
+resampler, not the networks.
+
+- **Where the ties come from.** MediaPipe's CPU path warps every crop with
+  `cv::warpPerspective` (INTER_LINEAR, coordinates on a 1/32-pixel grid).
+  When the detector shrinks an image by a fractional factor, many sample
+  positions land exactly halfway between two grid points. At 623 → 128,
+  that is 32 of 128 per axis.
+- **How MediaPipe breaks them.** Its bundled OpenCV 5.1 decides each tie
+  through the rounding error of its own matrix arithmetic: corners from
+  `RotatedRect::points`, `getPerspectiveTransform` through an LU solve, the
+  3×3 inverse, then `cvRound((X0 + M0·x) · 32 / W)` per 64-column block.
+  Within one image some ties go up and others down, so no single rounding
+  rule reproduces it.
+- **Why the first fixtures hid it.** WIDER and SDXL are 1024 px wide, an
+  exact factor of 8. Only WIDER's portrait photos produced ties, and there
+  the effect passed for float noise.
+
+**Fix:** `geometry.rs` now computes sample coordinates through exactly that
+path. Each step is verified:
+
+| Check | Result |
+| --- | --- |
+| Corners, matrix and inverse against `cv2` 5.1 (random rects) | bit-identical, 200 / 200 |
+| Myth's detector input against an OpenCV-path emulation | byte-identical, 109 / 109 |
+| Myth's rotated 256 px crops against that emulation | byte-identical, 218 / 218 |
+| That emulation against MediaPipe's own detections | 184 / 184 faces (WIDER, SDXL at 623 px, ChatGPT) |
+| Either fixed tie rule against MediaPipe's own detections | fails on some images |
+
+`geometry::tests` pins OpenCV's values, including one image whose ties round
+both ways.
+
+**IMAGE mode, before and after the fix:**
+
+| Set | Landmark max before | Landmark max after | Boxes identical after | Ratio to Myth's one-level sensitivity (p95 and max) |
+| --- | --- | --- | --- | --- |
+| WIDER, 90 faces | 0.595 px | 0.051 px | 90 / 90 | 0.00–0.01 |
+| SFHQ-T2I SDXL, 68 | 0.076 px | 0.103 px | 68 / 68 | 0.00–0.02 |
+| ChatGPT set, 58 | 2.578 px | 0.052 px | 58 / 58 | 0.00–0.03 |
+
+The detection score error is now 0.0000 everywhere. The IMAGE-mode tables
+further down predate the fix. Their residue, which was attributed to float
+reassociation between the executors, was mostly this tie effect.
+
+The **VIDEO** clips are 480 px wide (a factor of 3.75, no ties), so the
+VIDEO results are essentially unchanged.
+
+**IMAGE-mode bounds:** each metric, including detection keypoints, must be
+within 0.1 of Myth's own sensitivity to a one-level brighter image, measured
+on the same images. This replaces fixed limits tuned on WIDER, and it holds
+on any fixture set. The fixture sets measure 0.00–0.03; the tie bug gave
+0.17–1.6, which these bounds catch.
+
+**ChatGPT set:** 61 images. There are 15 expressions and 30 head poses,
+including a yaw sweep of 30°, 45° and 60° both ways for four synthetic
+subjects. There are also 14 condition cases (glasses, occlusion, low light,
+small or blurred faces) and 2 negatives.
+
+Presence agrees on all 61:
+- Neither finds a face in the empty room (N01). MediaPipe's standalone
+  detector sees a weak "face" there, but the landmarker rejects it, and so
+  does Myth.
+- Both reject the full profile (P03) at the presence check.
+- Both miss the small distant face (C12).
 
 ## Reproduce
 
