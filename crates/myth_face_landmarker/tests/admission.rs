@@ -25,9 +25,11 @@
 //!                   video/ + video_references.json>
 //! MYTH_FACE_G4_METRICS=<optional path for the IMAGE-mode aggregates as JSON>
 //! MYTH_FACE_G4_VIDEO_METRICS=<optional path for the VIDEO-mode aggregates>
-//! MYTH_FACE_G4_DUMP=<optional scratch dir: per-frame blendshape needles of
-//!                    MediaPipe, Myth and the twin plus rows.tsv, for the
-//!                    EXO-631 fold probe; face-derived, never commit it>
+//! MYTH_FACE_G4_DUMP=<optional scratch dir: per-frame blendshape needles and
+//!                    landmarks of MediaPipe, Myth and the twin plus rows.tsv,
+//!                    for the EXO-631 fold probe; face-derived, never commit it>
+//! MYTH_FACE_G4_IMAGE_DUMP=<the same for the IMAGE faces, one row each>
+//! The dumps also need the VIDEO / IMAGE test to run (they write as they go).
 //! cargo test --release -p myth_face_landmarker --features lance-graph --test admission -- --include-ignored --nocapture
 //! ```
 
@@ -276,8 +278,16 @@ fn myth_against_independent_mediapipe_references() {
     };
     // (MediaPipe face, Myth face) agreement counts.
     let mut agree = [[0usize; 2]; 2];
+    // Independent faces as single-frame rows, one segment each, for the
+    // EXO-631 fold probe (scratch only; see `NeedleDump`).
+    let mut dump = std::env::var_os("MYTH_FACE_G4_IMAGE_DUMP").map(|_| {
+        NeedleDump::new(
+            &["clip", "frame", "kind", "seg_myth", "seg_mediapipe"],
+            &["mediapipe", "myth"],
+        )
+    });
     let images = refs["images"].as_array().unwrap();
-    for r in images {
+    for (k, r) in images.iter().enumerate() {
         let id = r["id"].as_str().unwrap();
         let (w, h, rgb) = read_ppm(&dir.join(format!("{id}.ppm")));
         assert_eq!(
@@ -290,6 +300,22 @@ fn myth_against_independent_mediapipe_references() {
         assert_eq!(out.policy(), ExecutionPolicy::Oracle);
         let theirs = !r["landmarks"].is_null();
         let ours = out.faces.first();
+        if let Some(d) = dump.as_mut() {
+            let lead = [
+                "image".to_owned(),
+                k.to_string(),
+                "image".to_owned(),
+                k.to_string(),
+                k.to_string(),
+            ];
+            d.push(
+                &lead,
+                vec![
+                    dumped_reference(r, &names, w, h),
+                    ours.map(|f| dumped(f, &names, w, h)),
+                ],
+            );
+        }
         agree[usize::from(theirs)][usize::from(ours.is_some())] += 1;
         if let (true, Some(face)) = (theirs, ours) {
             compare(&mut e, r, face, w, h, &names);
@@ -298,6 +324,10 @@ fn myth_against_independent_mediapipe_references() {
             }
             e.mediapipe_ns.push(f(&r["mediapipe_landmarker_ns"]));
         }
+    }
+
+    if let (Some(d), Some(p)) = (&dump, std::env::var_os("MYTH_FACE_G4_IMAGE_DUMP")) {
+        d.write(Path::new(&p));
     }
 
     let rows: Vec<(&str, &str, Summary)> = vec![
@@ -491,52 +521,110 @@ fn needle(score: f64) -> u8 {
     (255.0 * score.clamp(0.0, 1.0)).round_ties_even() as u8
 }
 
-/// Scratch-only dump for the EXO-631 fold probe (lance-graph #2424, M3):
-/// `needles_{mediapipe,myth,twin}.u8` are row-major `[row][52]` needles,
-/// `rows.tsv` names each row. A missing face is a zero row, with presence 0.
-#[derive(Default)]
+/// One source's per-row face: 52 Blendshape needles and 478 landmark pixels.
+type Dumped = Option<(Vec<u8>, Vec<f32>)>;
+
+/// Scratch-only dump for the EXO-631 fold probe (lance-graph #2424, M3), in
+/// the contract the probe reads by column name:
+/// * `rows.tsv`: the caller's leading columns (`clip`, `frame`, `kind`,
+///   `seg_<source>`, …), then `present_<source>` per source;
+/// * `needles_<source>.u8`: row-major `[row][52]`,
+///   `u = round_ties_even(255 · clamp(score, 0, 1))`;
+/// * `landmarks_<source>.f32`: row-major `[row][478][2]` pixel coordinates,
+///   little-endian.
+///
+/// A missing face is a zero row with presence 0, never a guess.
 struct NeedleDump {
+    columns: Vec<&'static str>,
+    sources: Vec<&'static str>,
     rows: String,
-    mediapipe: Vec<u8>,
-    myth: Vec<u8>,
-    twin: Vec<u8>,
+    needles: Vec<Vec<u8>>,
+    landmarks: Vec<Vec<f32>>,
 }
 
 impl NeedleDump {
-    fn push(
-        &mut self,
-        row: &str,
-        mp: Option<Vec<u8>>,
-        ours: Option<Vec<u8>>,
-        twin: Option<Vec<u8>>,
-    ) {
-        let present = |v: &Option<Vec<u8>>| u8::from(v.is_some());
-        writeln!(
-            self.rows,
-            "{row}\t{}\t{}\t{}",
-            present(&mp),
-            present(&ours),
-            present(&twin)
-        )
-        .unwrap();
-        for (out, v) in [
-            (&mut self.mediapipe, mp),
-            (&mut self.myth, ours),
-            (&mut self.twin, twin),
-        ] {
-            out.extend(v.unwrap_or_else(|| vec![0; 52]));
+    fn new(columns: &[&'static str], sources: &[&'static str]) -> Self {
+        Self {
+            columns: columns.to_vec(),
+            sources: sources.to_vec(),
+            rows: String::new(),
+            needles: vec![Vec::new(); sources.len()],
+            landmarks: vec![Vec::new(); sources.len()],
+        }
+    }
+
+    /// `lead` holds the leading columns' values, `faces` one entry per source.
+    fn push(&mut self, lead: &[String], faces: Vec<Dumped>) {
+        assert_eq!(
+            (lead.len(), faces.len()),
+            (self.columns.len(), self.sources.len())
+        );
+        let present: Vec<String> = faces
+            .iter()
+            .map(|f| u8::from(f.is_some()).to_string())
+            .collect();
+        writeln!(self.rows, "{}\t{}", lead.join("\t"), present.join("\t")).unwrap();
+        for (k, face) in faces.into_iter().enumerate() {
+            let (n, l) = face.unwrap_or_else(|| (vec![0; 52], vec![0.0; 478 * 2]));
+            assert_eq!((n.len(), l.len()), (52, 478 * 2));
+            self.needles[k].extend(n);
+            self.landmarks[k].extend(l);
         }
     }
 
     fn write(&self, dir: &Path) {
         std::fs::create_dir_all(dir).unwrap();
-        let header =
-            "clip\tframe\tkind\tsegment_id\tpresent_mediapipe\tpresent_myth\tpresent_twin\n";
+        let present: Vec<String> = self
+            .sources
+            .iter()
+            .map(|s| format!("present_{s}"))
+            .collect();
+        let header = format!("{}\t{}\n", self.columns.join("\t"), present.join("\t"));
         std::fs::write(dir.join("rows.tsv"), format!("{header}{}", self.rows)).unwrap();
-        std::fs::write(dir.join("needles_mediapipe.u8"), &self.mediapipe).unwrap();
-        std::fs::write(dir.join("needles_myth.u8"), &self.myth).unwrap();
-        std::fs::write(dir.join("needles_twin.u8"), &self.twin).unwrap();
+        for (k, s) in self.sources.iter().enumerate() {
+            std::fs::write(dir.join(format!("needles_{s}.u8")), &self.needles[k]).unwrap();
+            let bytes: Vec<u8> = self.landmarks[k]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect();
+            std::fs::write(dir.join(format!("landmarks_{s}.f32")), bytes).unwrap();
+        }
     }
+}
+
+/// Myth's face as dumped: needles in `names` order, landmarks in pixels.
+fn dumped(face: &Face, names: &[String], w: usize, h: usize) -> (Vec<u8>, Vec<f32>) {
+    let b = face.blendshapes.as_ref().unwrap();
+    let needles = names
+        .iter()
+        .map(|n| needle(f64::from(b.get(n).unwrap())))
+        .collect();
+    let px = face
+        .landmarks
+        .iter()
+        .flat_map(|l| [l.x * w as f32, l.y * h as f32])
+        .collect();
+    (needles, px)
+}
+
+/// A MediaPipe reference face as dumped: needles from its f32 scores (exact in
+/// the JSON), landmarks in pixels.
+#[allow(clippy::cast_possible_truncation)] // pixel coordinates back to f32
+fn dumped_reference(r: &Value, names: &[String], w: usize, h: usize) -> Dumped {
+    if r["landmarks"].is_null() {
+        return None;
+    }
+    let needles = names
+        .iter()
+        .map(|n| needle(f(&r["blendshapes"][n.as_str()])))
+        .collect();
+    let px = r["landmarks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| [(f(&p[0]) * w as f64) as f32, (f(&p[1]) * h as f64) as f32])
+        .collect();
+    Some((needles, px))
 }
 
 #[test]
@@ -553,17 +641,25 @@ fn video_mode_against_independent_mediapipe_references() {
     let bytes = ModelSet::read_dir(&env_dir("MYTH_FACE_MODELS"), &cfg).unwrap();
     let models = DecodedModels::decode(&cfg, &bytes).unwrap();
     let eyelids = eyelid_points();
-    let needles = |f: &Face| -> Vec<u8> {
-        let b = f.blendshapes.as_ref().unwrap();
-        names
-            .iter()
-            .map(|n| needle(f64::from(b.get(n).unwrap())))
-            .collect()
-    };
-    let mut dump = std::env::var_os("MYTH_FACE_G4_DUMP").map(|_| NeedleDump::default());
+    let mut dump = std::env::var_os("MYTH_FACE_G4_DUMP").map(|_| {
+        NeedleDump::new(
+            &[
+                "clip",
+                "frame",
+                "kind",
+                "det_myth",
+                "det_twin",
+                "seg_myth",
+                "seg_twin",
+                "seg_mediapipe",
+            ],
+            &["mediapipe", "myth", "twin"],
+        )
+    });
 
     let mut e = VideoErrors::default();
     let (mut frames_total, mut agree, mut detector_runs) = (0usize, 0usize, 0usize);
+    let mut twin_runs = 0usize;
     let mut schedule_breaks = 0usize;
     let mut detector_frames: BTreeSet<Vec<u64>> = BTreeSet::new();
     let mut segments: Vec<Segment> = Vec::new();
@@ -629,22 +725,27 @@ fn video_mode_against_independent_mediapipe_references() {
             let theirs = !r["landmarks"].is_null();
             let ours = out.faces.first();
             agree += usize::from(theirs == ours.is_some());
+            twin_runs += usize::from(twin_out.detector_ran);
             if let Some(d) = dump.as_mut() {
-                let mp = theirs.then(|| {
-                    names
-                        .iter()
-                        .map(|n| needle(f(&r["blendshapes"][n.as_str()])))
-                        .collect()
-                });
+                // Segments increment at each side's own detector runs; MediaPipe
+                // exposes no schedule, so it shares Myth's.
+                let seg_myth = (segments.len() - 1).to_string();
                 d.push(
-                    &format!(
-                        "{id}\t{i}\t{}\t{}",
-                        r["kind"].as_str().unwrap(),
-                        segments.len() - 1
-                    ),
-                    mp,
-                    ours.map(&needles),
-                    twin_out.faces.first().map(&needles),
+                    &[
+                        id.to_owned(),
+                        i.to_string(),
+                        r["kind"].as_str().unwrap().to_owned(),
+                        u8::from(out.detector_ran).to_string(),
+                        u8::from(twin_out.detector_ran).to_string(),
+                        seg_myth.clone(),
+                        (twin_runs - 1).to_string(),
+                        seg_myth,
+                    ],
+                    vec![
+                        dumped_reference(r, &names, w, h),
+                        ours.map(|f| dumped(f, &names, w, h)),
+                        twin_out.faces.first().map(|f| dumped(f, &names, w, h)),
+                    ],
                 );
             }
             if r["kind"] == "blank" {
