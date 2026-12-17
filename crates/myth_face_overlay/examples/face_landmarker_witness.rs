@@ -50,6 +50,17 @@
 //! flight, newer camera frames are skipped, so the worker always gets the
 //! freshest one. The displayed frame therefore lags the camera by one
 //! landmarker call, and the overlay never drifts from its frame.
+//!
+//! ## Timing (G3)
+//!
+//! The worker's result carries the landmarker's per-stage times (preprocess,
+//! detection, landmarks, blendshapes). The page adds presentation, all on
+//! its own clock: for the first frames and every 30th it logs
+//! `WITNESS latency` with observation to presentation split into capture to
+//! send, the worker round trip (landmarker time plus transfer and queueing)
+//! and presentation (decode, overlay and upload, then render until the next
+//! frame starts). A track older than 2 000 000 000 ns is dropped, so a stall
+//! such as a hidden tab re-detects instead of reusing a stale face.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -283,11 +294,28 @@ mod web {
     /// The worker script, next to the page.
     const WORKER_SCRIPT: &str = "./worker.js";
 
+    /// A track older than this is dropped and the next frame re-detects
+    /// (G3: explicit invalidation of stale faces, e.g. after the tab was
+    /// hidden). Above the slowest expected per-frame landmarker call, so a
+    /// slow device keeps tracking.
+    const MAX_TRACKING_GAP_NS: u64 = 2_000_000_000;
+
     fn config() -> FaceLandmarkerConfig {
         let mut c = FaceLandmarkerConfig::float16_v1(ExecutionPolicy::Oracle);
         c.options.running_mode = RunningMode::Video;
         c.options.output_face_blendshapes = true;
+        c.options.max_tracking_gap_ns = Some(MAX_TRACKING_GAP_NS);
         c
+    }
+
+    /// Nanoseconds on the page's clock (`performance.now()`, the clock the
+    /// camera timestamps use).
+    fn page_now_ns() -> u64 {
+        web_sys::window()
+            .and_then(|w| w.performance())
+            .map_or(0, |p| {
+                myth_face_overlay::frame_source::dom_time_to_ns(p.now())
+            })
     }
 
     fn js_message(e: &JsValue) -> String {
@@ -486,11 +514,56 @@ mod web {
         rgba: Vec<u8>,
         width: u32,
         height: u32,
+        /// Page clock: when the camera captured the frame, and when it was
+        /// posted to the worker.
+        observed_ns: u64,
+        sent_ns: u64,
     }
 
     enum Reply {
-        Result { id: u32, bytes: Vec<u8> },
-        Error { id: u32, message: String },
+        /// `received_ns`: page clock when the worker's message arrived.
+        Result {
+            id: u32,
+            bytes: Vec<u8>,
+            received_ns: u64,
+        },
+        Error {
+            id: u32,
+            message: String,
+        },
+    }
+
+    /// One frame's path from observation to the screen (page clock; the
+    /// worker's clock has a different origin and is not mixed in).
+    struct Latency {
+        frame: u64,
+        observed_ns: u64,
+        sent_ns: u64,
+        received_ns: u64,
+        /// Texture and overlay updated (decode, build, upload done).
+        shown_ns: u64,
+        timings: myth_face_landmarker::FrameTimings,
+    }
+
+    impl Latency {
+        /// Log the breakdown once the frame has been presented (the next
+        /// frame of the render loop has started).
+        fn report(&self, presented_ns: u64) {
+            let d = |a: u64, b: u64| b.saturating_sub(a);
+            let round_trip = d(self.sent_ns, self.received_ns);
+            log::info!(
+                "WITNESS latency frame {}: observation->presentation {} ns = capture->send {} ns + worker round trip {} ns (landmarker {} ns, transfer and queue {} ns) + presentation {} ns (decode, overlay, upload {} ns; render {} ns)",
+                self.frame,
+                d(self.observed_ns, presented_ns),
+                d(self.observed_ns, self.sent_ns),
+                round_trip,
+                self.timings.total_ns,
+                round_trip.saturating_sub(self.timings.total_ns),
+                d(self.received_ns, presented_ns),
+                d(self.received_ns, self.shown_ns),
+                d(self.shown_ns, presented_ns),
+            );
+        }
     }
 
     /// What the asynchronous tasks and the worker hand to the app. Each
@@ -713,10 +786,14 @@ mod web {
                             s.models_line = line;
                         });
                     }
-                    Some("result") => inbox.borrow_mut().replies.push(Reply::Result {
-                        id,
-                        bytes: Uint8Array::new(&get(&data, "bytes")).to_vec(),
-                    }),
+                    Some("result") => {
+                        let received_ns = page_now_ns();
+                        inbox.borrow_mut().replies.push(Reply::Result {
+                            id,
+                            bytes: Uint8Array::new(&get(&data, "bytes")).to_vec(),
+                            received_ns,
+                        });
+                    }
                     Some("error") => {
                         let message = get(&data, "message").as_string().unwrap_or_default();
                         if id == 0 {
@@ -759,6 +836,8 @@ mod web {
         overlay: Option<OverlayScene>,
         last: Option<FaceLandmarkerResult>,
         in_flight: Option<InFlight>,
+        /// The frame just shown, waiting for its presentation time.
+        presenting: Option<Latency>,
         next_id: u32,
         frames: u64,
         running: bool,
@@ -807,6 +886,10 @@ mod web {
             let (width, height) = camera.size();
             let rgba = camera.display_rgba().to_vec();
             self.next_id = self.next_id.wrapping_add(1);
+            // Never 0: id 0 marks worker-level errors.
+            if self.next_id == 0 {
+                self.next_id = 1;
+            }
             let m = message("frame");
             set(&m, "id", &JsValue::from(self.next_id));
             set(&m, "width", &JsValue::from(width));
@@ -829,16 +912,25 @@ mod web {
                 rgba,
                 width,
                 height,
+                observed_ns: timestamp.ns(),
+                sent_ns: page_now_ns(),
             });
         }
 
         /// Show a returned result over the frame it was computed on.
-        fn show(&mut self, engine: &mut Engine, frame: &InFlight, result: FaceLandmarkerResult) {
+        fn show(
+            &mut self,
+            engine: &mut Engine,
+            frame: &InFlight,
+            result: FaceLandmarkerResult,
+            received_ns: u64,
+        ) {
             let Some(scene) = engine.scene_manager.active_scene_mut() else {
                 return;
             };
             self.frames += 1;
-            if self.frames <= 5 || self.frames.is_multiple_of(30) {
+            let log_this = self.frames <= 5 || self.frames.is_multiple_of(30);
+            if log_this {
                 log::info!(
                     "WITNESS frame {}: {} face(s), detector {}, {}",
                     self.frames,
@@ -881,6 +973,16 @@ mod web {
             } else {
                 let texture = self.display.as_ref().map(FrameDisplay::texture);
                 self.overlay = Some(OverlayScene::spawn(scene, &engine.assets, &built, texture));
+            }
+            if log_this {
+                self.presenting = Some(Latency {
+                    frame: self.frames,
+                    observed_ns: frame.observed_ns,
+                    sent_ns: frame.sent_ns,
+                    received_ns,
+                    shown_ns: page_now_ns(),
+                    timings: result.timings,
+                });
             }
             self.last = Some(result);
         }
@@ -927,6 +1029,7 @@ mod web {
                 overlay: None,
                 last: None,
                 in_flight: None,
+                presenting: None,
                 next_id: 0,
                 frames: 0,
                 running: false,
@@ -934,6 +1037,10 @@ mod web {
         }
 
         fn update(&mut self, engine: &mut Engine, window: &dyn Window, _frame: &FrameState) {
+            // The previous update's overlay has been rendered by now.
+            if let Some(latency) = self.presenting.take() {
+                latency.report(page_now_ns());
+            }
             let replies = {
                 let mut s = self.shared.borrow_mut();
                 if s.changed {
@@ -958,12 +1065,17 @@ mod web {
             }
 
             for reply in replies {
-                let (id, outcome) = match reply {
-                    Reply::Result { id, bytes } => (
+                let (id, outcome, received_ns) = match reply {
+                    Reply::Result {
+                        id,
+                        bytes,
+                        received_ns,
+                    } => (
                         id,
                         wire::decode(&bytes, &self.names).map_err(|e| e.to_string()),
+                        received_ns,
                     ),
-                    Reply::Error { id, message } => (id, Err(message)),
+                    Reply::Error { id, message } => (id, Err(message), page_now_ns()),
                 };
                 if self.in_flight.as_ref().map(|f| f.id) != Some(id) {
                     log::warn!("worker: reply for frame {id}, which is not in flight");
@@ -973,7 +1085,7 @@ mod web {
                     continue;
                 };
                 match outcome {
-                    Ok(result) => self.show(engine, &frame, result),
+                    Ok(result) => self.show(engine, &frame, result, received_ns),
                     Err(error) => log::error!("landmarker: {error}"),
                 }
             }
