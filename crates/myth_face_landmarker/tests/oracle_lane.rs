@@ -109,6 +109,98 @@ fn blendshape_stage_is_bit_exact_with_litert_and_agrees_with_the_scalar_oracle()
     assert!(max_scalar < 1e-5);
 }
 
+/// The u8 needle of a score: `round_ties_even(255 · clamp(score, 0, 1))`, in f64.
+#[allow(clippy::cast_possible_truncation)] // 0..=255 by the clamp
+fn needle(score: f32) -> i32 {
+    (255.0 * f64::from(score).clamp(0.0, 1.0)).round_ties_even() as i32
+}
+
+/// Corpus rows 65 and 66: the same closed-eye mesh, coarse and refined lid.
+const LID_ROWS: (usize, usize) = (65, 66);
+
+/// The closed-eye lid contrast check (EXO-631 P4, from lance-graph #2424).
+///
+/// `reference` and `candidate` give the 52 scores of a corpus row. For every
+/// coefficient whose reference lid response `Δx = x66 − x65` (in needles)
+/// exceeds 2 codes, the candidate's `Δy` must keep its sign (a zero counts as
+/// a flip) and stay within 2 codes of `Δx`. Returns the failing coefficients
+/// and the number of coefficients checked.
+fn lid_contrast_failures(
+    reference: &dyn Fn(usize) -> Vec<f32>,
+    candidate: &dyn Fn(usize) -> Vec<f32>,
+) -> (Vec<(usize, i32, i32)>, usize) {
+    let delta = |row: &dyn Fn(usize) -> Vec<f32>| -> Vec<i32> {
+        let (a, b) = (row(LID_ROWS.0), row(LID_ROWS.1));
+        a.iter()
+            .zip(&b)
+            .map(|(&a, &b)| needle(b) - needle(a))
+            .collect()
+    };
+    let (dx, dy) = (delta(reference), delta(candidate));
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    for (c, (&x, &y)) in dx.iter().zip(&dy).enumerate() {
+        if x.abs() <= 2 {
+            continue;
+        }
+        checked += 1;
+        if y.signum() != x.signum() || (y - x).abs() > 2 {
+            failures.push((c, x, y));
+        }
+    }
+    (failures, checked)
+}
+
+#[test]
+fn blendshape_stage_keeps_the_closed_eye_lid_contrast() {
+    let cfg = BlendshapesConfig::float16_v1();
+    let spec = cfg.stage_spec();
+    let bytes = blendshape_model();
+    let model = decode_checked(StageKind::Blendshapes, &spec, &bytes).unwrap();
+    let stage = prepare_stage(ExecutionPolicy::Oracle, &model, &spec).unwrap();
+    let dir = repo_fixtures().join("blendshape-v2-oracle");
+    let x = f32s(&dir.join("inputs_67x146x2.f32"));
+    let litert = f32s(&dir.join("litert_67x52.f32"));
+    let reference = |r: usize| litert[r * 52..(r + 1) * 52].to_vec();
+    let oracle = |r: usize| {
+        let row = x[r * 292..(r + 1) * 292].to_vec();
+        let out = stage
+            .run(vec![StageTensor::f32(vec![1, 146, 2], row)])
+            .unwrap();
+        out[0].as_f32().unwrap().to_vec()
+    };
+
+    // The reference lid response, as lance-graph #2424 reads it (codes).
+    let dx: Vec<i32> = reference(LID_ROWS.0)
+        .iter()
+        .zip(&reference(LID_ROWS.1))
+        .map(|(&a, &b)| needle(b) - needle(a))
+        .collect();
+    for (c, want) in [(1, -74), (2, -62), (9, 189), (10, 146), (44, 18), (45, 25)] {
+        assert_eq!(dx[c], want, "reference lid response of coefficient {c}");
+    }
+
+    let (failures, checked) = lid_contrast_failures(&reference, &oracle);
+    println!(
+        "lid contrast, oracle lane: {checked} coefficients checked, {} fail",
+        failures.len()
+    );
+    assert!(
+        checked >= 10,
+        "too few lid-responsive coefficients: {checked}"
+    );
+    assert!(failures.is_empty(), "{failures:?}");
+
+    // Can fire: a candidate with every score scaled by 0.1 must fail.
+    let damped = |r: usize| oracle(r).iter().map(|s| s * 0.1).collect();
+    let (failures, _) = lid_contrast_failures(&reference, &damped);
+    println!(
+        "lid contrast, scores x 0.1: {} of {checked} fail",
+        failures.len()
+    );
+    assert!(!failures.is_empty(), "the lid check cannot fail");
+}
+
 #[test]
 fn preparation_refuses_a_foreign_model_and_wrong_bindings() {
     let cfg = BlendshapesConfig::float16_v1();

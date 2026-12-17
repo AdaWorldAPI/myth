@@ -28,10 +28,13 @@ runs in VIDEO mode, one fresh instance per clip, frames 33 ms apart. It writes
 
 Run with the venv that has mediapipe==1.4.0 and pillow:
 
-  python -I reference.py image WIDER_ROOT TASK_FILE DETECTOR_TFLITE OUT [--limit N]
-  python -I reference.py video WIDER_ROOT TASK_FILE OUT [--clips N]
+  python -I reference.py image SOURCE TASK_FILE DETECTOR_TFLITE OUT [--limit N]
+  python -I reference.py video SOURCE TASK_FILE OUT [--clips N]
 
-WIDER_ROOT holds WIDER_val/images/ and wider_face_split/wider_face_val_bbx_gt.txt.
+SOURCE is either a WIDER FACE root (WIDER_val/images/ and
+wider_face_split/wider_face_val_bbx_gt.txt; single-face selection as below) or
+a licensed fixture directory written by fixtures.py (its manifest.json lists
+the images in order, with their licences; every image is a candidate).
 """
 
 import argparse
@@ -80,6 +83,21 @@ def single_face_images(gt: Path, min_face_px: int):
             and min(w, h) >= min_face_px
         ):
             yield name, (x, y, w, h)
+
+
+def candidates(source: Path, min_face_px: int):
+    """(name, path, face box or None, licence or None), in a fixed order."""
+    manifest = source / "manifest.json"
+    if manifest.exists():
+        for e in json.loads(manifest.read_text())["images"]:
+            path = source / e["file"]
+            assert sha256(path) == e["sha256"], f"{path} differs from its manifest"
+            yield e["file"], path, None, e.get("licence")
+        return
+    gt = source / "wider_face_split" / "wider_face_val_bbx_gt.txt"
+    images = source / "WIDER_val" / "images"
+    for name, box in sorted(single_face_images(gt, min_face_px)):
+        yield name, images / name, box, None
 
 
 def write_ppm(p: Path, rgb: np.ndarray) -> None:
@@ -133,13 +151,11 @@ def image_refs(a) -> None:
         )
     )
 
-    gt = a.wider_root / "wider_face_split" / "wider_face_val_bbx_gt.txt"
-    images = a.wider_root / "WIDER_val" / "images"
     entries = []
-    for name, box in sorted(single_face_images(gt, a.min_face_px)):
+    for name, path, box, licence in candidates(a.source, a.min_face_px):
         if len(entries) == a.limit:
             break
-        rgb = np.asarray(Image.open(images / name).convert("RGB"), dtype=np.uint8)
+        rgb = np.asarray(Image.open(path).convert("RGB"), dtype=np.uint8)
         rgb = np.ascontiguousarray(rgb)
         h, w, _ = rgb.shape
         image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
@@ -158,7 +174,8 @@ def image_refs(a) -> None:
             "width": w,
             "height": h,
             "pixels_sha256": hashlib.sha256(rgb.tobytes()).hexdigest(),
-            "wider_box_px": list(box),
+            "wider_box_px": list(box) if box else None,
+            "licence": licence,
             "mediapipe_landmarker_ns": t1 - t0,
             "mediapipe_detector_ns": t2 - t1,
             "detection": None,
@@ -191,7 +208,11 @@ def image_refs(a) -> None:
                 "mediapipe": mp.__version__,
                 "task_sha256": TASK_SHA256,
                 "detector_sha256": DETECTOR_SHA256,
-                "selection": {"limit": a.limit, "min_face_px": a.min_face_px},
+                "selection": {
+                    "source": a.source.name,
+                    "limit": a.limit,
+                    "min_face_px": a.min_face_px,
+                },
                 "images": entries,
             }
         )
@@ -241,15 +262,24 @@ def video_refs(a) -> None:
     probe = vision.FaceLandmarker.create_from_options(
         landmarker_options(a.task, vision.RunningMode.IMAGE)
     )
-    gt = a.wider_root / "wider_face_split" / "wider_face_val_bbx_gt.txt"
-    images = a.wider_root / "WIDER_val" / "images"
     total = MOTION_FRAMES + RETURN_FRAMES
     blank = np.full((CANVAS[1], CANVAS[0], 3), 128, np.uint8)
     clips = []
-    for name, box in sorted(single_face_images(gt, a.min_face_px)):
+    for name, path, box, licence in candidates(a.source, a.min_face_px):
         if len(clips) == a.clips:
             break
-        src = Image.open(images / name).convert("RGB")
+        src = Image.open(path).convert("RGB")
+        if box is None:
+            # No annotation: frame the clip on MediaPipe's landmarks of the photo.
+            whole = np.ascontiguousarray(np.asarray(src, dtype=np.uint8))
+            found = probe.detect(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=whole)
+            ).face_landmarks
+            if not found:
+                continue
+            xs = [p.x * src.width for p in found[0]]
+            ys = [p.y * src.height for p in found[0]]
+            box = (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
         first = clip_frame(src, box, 0, total)
         if not probe.detect(
             mp.Image(image_format=mp.ImageFormat.SRGB, data=first)
@@ -288,7 +318,9 @@ def video_refs(a) -> None:
         landmarker.close()
         present = sum(f["landmarks"] is not None for f in frames)
         print(ident, name, f"{present}/{len(frames)} frames with a face", flush=True)
-        clips.append({"id": ident, "source": name, "frames": frames})
+        clips.append(
+            {"id": ident, "source": name, "licence": licence, "frames": frames}
+        )
 
     (a.out / "video_references.json").write_text(
         json.dumps(
@@ -302,7 +334,11 @@ def video_refs(a) -> None:
                     "blank": BLANK_FRAMES,
                     "return": RETURN_FRAMES,
                 },
-                "selection": {"clips": a.clips, "min_face_px": a.min_face_px},
+                "selection": {
+                    "source": a.source.name,
+                    "clips": a.clips,
+                    "min_face_px": a.min_face_px,
+                },
                 "clips": clips,
             }
         )
@@ -313,14 +349,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="mode", required=True)
     im = sub.add_parser("image")
-    im.add_argument("wider_root", type=Path)
+    im.add_argument("source", type=Path, help="WIDER root or fixtures.py directory")
     im.add_argument("task", type=Path)
     im.add_argument("detector", type=Path)
     im.add_argument("out", type=Path)
     im.add_argument("--limit", type=int, default=100)
     im.add_argument("--min-face-px", type=int, default=100)
     vi = sub.add_parser("video")
-    vi.add_argument("wider_root", type=Path)
+    vi.add_argument("source", type=Path, help="WIDER root or fixtures.py directory")
     vi.add_argument("task", type=Path)
     vi.add_argument("out", type=Path)
     vi.add_argument("--clips", type=int, default=8)

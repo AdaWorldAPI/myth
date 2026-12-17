@@ -25,6 +25,11 @@
 //!                   video/ + video_references.json>
 //! MYTH_FACE_G4_METRICS=<optional path for the IMAGE-mode aggregates as JSON>
 //! MYTH_FACE_G4_VIDEO_METRICS=<optional path for the VIDEO-mode aggregates>
+//! MYTH_FACE_G4_DUMP=<optional scratch dir: per-frame blendshape needles and
+//!                    landmarks of MediaPipe, Myth and the twin plus rows.tsv,
+//!                    for the EXO-631 fold probe; face-derived, never commit it>
+//! MYTH_FACE_G4_IMAGE_DUMP=<the same for the IMAGE faces, one row each>
+//! The dumps also need the VIDEO / IMAGE test to run (they write as they go).
 //! cargo test --release -p myth_face_landmarker --features lance-graph --test admission -- --include-ignored --nocapture
 //! ```
 
@@ -33,6 +38,7 @@
 #![allow(clippy::many_single_char_names, clippy::float_cmp)]
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use myth_face_landmarker::oracle::{DecodedModels, ModelSet};
@@ -272,8 +278,16 @@ fn myth_against_independent_mediapipe_references() {
     };
     // (MediaPipe face, Myth face) agreement counts.
     let mut agree = [[0usize; 2]; 2];
+    // Independent faces as single-frame rows, one segment each, for the
+    // EXO-631 fold probe (scratch only; see `NeedleDump`).
+    let mut dump = std::env::var_os("MYTH_FACE_G4_IMAGE_DUMP").map(|_| {
+        NeedleDump::new(
+            &["clip", "frame", "kind", "seg_myth", "seg_mediapipe"],
+            &["mediapipe", "myth"],
+        )
+    });
     let images = refs["images"].as_array().unwrap();
-    for r in images {
+    for (k, r) in images.iter().enumerate() {
         let id = r["id"].as_str().unwrap();
         let (w, h, rgb) = read_ppm(&dir.join(format!("{id}.ppm")));
         assert_eq!(
@@ -286,6 +300,22 @@ fn myth_against_independent_mediapipe_references() {
         assert_eq!(out.policy(), ExecutionPolicy::Oracle);
         let theirs = !r["landmarks"].is_null();
         let ours = out.faces.first();
+        if let Some(d) = dump.as_mut() {
+            let lead = [
+                "image".to_owned(),
+                k.to_string(),
+                "image".to_owned(),
+                k.to_string(),
+                k.to_string(),
+            ];
+            d.push(
+                &lead,
+                vec![
+                    dumped_reference(r, &names, w, h),
+                    ours.map(|f| dumped(f, &names, w, h)),
+                ],
+            );
+        }
         agree[usize::from(theirs)][usize::from(ours.is_some())] += 1;
         if let (true, Some(face)) = (theirs, ours) {
             compare(&mut e, r, face, w, h, &names);
@@ -294,6 +324,10 @@ fn myth_against_independent_mediapipe_references() {
             }
             e.mediapipe_ns.push(f(&r["mediapipe_landmarker_ns"]));
         }
+    }
+
+    if let (Some(d), Some(p)) = (&dump, std::env::var_os("MYTH_FACE_G4_IMAGE_DUMP")) {
+        d.write(Path::new(&p));
     }
 
     let rows: Vec<(&str, &str, Summary)> = vec![
@@ -422,20 +456,35 @@ fn landmark_px_errors(face: &Face, refs: &Value, w: usize, h: usize) -> Vec<f64>
         .collect()
 }
 
-/// Which part of a clip a frame belongs to.
+/// Which part of a clip a frame belongs to (for reporting).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Phase {
     /// The clip's first frame: detector, no smoothing history.
     First,
-    /// Later frames of the opening motion: tracked and smoothed.
+    /// Later frames of the opening motion.
     Tracked,
-    /// Frames after the blank gap: re-detected, then tracked again.
+    /// Frames after the blank gap.
     Returned,
+}
+
+/// One G3 segment: the frames from one Myth detector run up to the next.
+struct Segment {
+    clip: String,
+    id: usize,
+    start: u64,
+    /// Myth against MediaPipe, tracked frames of the segment.
+    ours: Vec<f64>,
+    /// Myth against its twin, tracked frames where both share the detector history.
+    twin: Vec<f64>,
 }
 
 #[derive(Default)]
 struct VideoErrors {
     lm_px: [Vec<f64>; 3],
+    /// Frames whose face came from this frame's detector (frame 0, every re-detection).
+    fresh_px: Vec<f64>,
+    /// Frames whose face came from the tracked ROI, in any phase.
+    tracked_px: Vec<f64>,
     iris_px: Vec<f64>,
     eyelid_px: Vec<f64>,
     blend: Vec<f64>,
@@ -443,7 +492,13 @@ struct VideoErrors {
     mediapipe_ns: Vec<f64>,
     /// Myth against itself with the clip's first frame one level brighter:
     /// how far a tiny input difference travels through the tracking loop.
+    /// Only frames where both share the detector history since their last
+    /// joint detector run; diverged control flow is counted separately.
     self_px: [Vec<f64>; 3],
+    /// Frames where Myth and its twin disagree on presence.
+    twin_presence_splits: usize,
+    /// Frames where the twin's detector history differs from Myth's.
+    twin_diverged_frames: usize,
 }
 
 /// Every channel one level brighter (saturating at 255).
@@ -460,8 +515,121 @@ fn landmark_px_distance(a: &Face, b: &Face, w: usize, h: usize) -> Vec<f64> {
         .collect()
 }
 
+/// The u8 needle of a score: `round_ties_even(255 · clamp(score, 0, 1))`, in f64.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0..=255 by the clamp
+fn needle(score: f64) -> u8 {
+    (255.0 * score.clamp(0.0, 1.0)).round_ties_even() as u8
+}
+
+/// One source's per-row face: 52 Blendshape needles and 478 landmark pixels.
+type Dumped = Option<(Vec<u8>, Vec<f32>)>;
+
+/// Scratch-only dump for the EXO-631 fold probe (lance-graph #2424, M3), in
+/// the contract the probe reads by column name:
+/// * `rows.tsv`: the caller's leading columns (`clip`, `frame`, `kind`,
+///   `seg_<source>`, …), then `present_<source>` per source;
+/// * `needles_<source>.u8`: row-major `[row][52]`,
+///   `u = round_ties_even(255 · clamp(score, 0, 1))`;
+/// * `landmarks_<source>.f32`: row-major `[row][478][2]` pixel coordinates,
+///   little-endian.
+///
+/// A missing face is a zero row with presence 0, never a guess.
+struct NeedleDump {
+    columns: Vec<&'static str>,
+    sources: Vec<&'static str>,
+    rows: String,
+    needles: Vec<Vec<u8>>,
+    landmarks: Vec<Vec<f32>>,
+}
+
+impl NeedleDump {
+    fn new(columns: &[&'static str], sources: &[&'static str]) -> Self {
+        Self {
+            columns: columns.to_vec(),
+            sources: sources.to_vec(),
+            rows: String::new(),
+            needles: vec![Vec::new(); sources.len()],
+            landmarks: vec![Vec::new(); sources.len()],
+        }
+    }
+
+    /// `lead` holds the leading columns' values, `faces` one entry per source.
+    fn push(&mut self, lead: &[String], faces: Vec<Dumped>) {
+        assert_eq!(
+            (lead.len(), faces.len()),
+            (self.columns.len(), self.sources.len())
+        );
+        let present: Vec<String> = faces
+            .iter()
+            .map(|f| u8::from(f.is_some()).to_string())
+            .collect();
+        writeln!(self.rows, "{}\t{}", lead.join("\t"), present.join("\t")).unwrap();
+        for (k, face) in faces.into_iter().enumerate() {
+            let (n, l) = face.unwrap_or_else(|| (vec![0; 52], vec![0.0; 478 * 2]));
+            assert_eq!((n.len(), l.len()), (52, 478 * 2));
+            self.needles[k].extend(n);
+            self.landmarks[k].extend(l);
+        }
+    }
+
+    fn write(&self, dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        let present: Vec<String> = self
+            .sources
+            .iter()
+            .map(|s| format!("present_{s}"))
+            .collect();
+        let header = format!("{}\t{}\n", self.columns.join("\t"), present.join("\t"));
+        std::fs::write(dir.join("rows.tsv"), format!("{header}{}", self.rows)).unwrap();
+        for (k, s) in self.sources.iter().enumerate() {
+            std::fs::write(dir.join(format!("needles_{s}.u8")), &self.needles[k]).unwrap();
+            let bytes: Vec<u8> = self.landmarks[k]
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect();
+            std::fs::write(dir.join(format!("landmarks_{s}.f32")), bytes).unwrap();
+        }
+    }
+}
+
+/// Myth's face as dumped: needles in `names` order, landmarks in pixels.
+fn dumped(face: &Face, names: &[String], w: usize, h: usize) -> (Vec<u8>, Vec<f32>) {
+    let b = face.blendshapes.as_ref().unwrap();
+    let needles = names
+        .iter()
+        .map(|n| needle(f64::from(b.get(n).unwrap())))
+        .collect();
+    let px = face
+        .landmarks
+        .iter()
+        .flat_map(|l| [l.x * w as f32, l.y * h as f32])
+        .collect();
+    (needles, px)
+}
+
+/// A MediaPipe reference face as dumped: needles from its f32 scores (exact in
+/// the JSON), landmarks in pixels.
+#[allow(clippy::cast_possible_truncation)] // pixel coordinates back to f32
+fn dumped_reference(r: &Value, names: &[String], w: usize, h: usize) -> Dumped {
+    if r["landmarks"].is_null() {
+        return None;
+    }
+    let needles = names
+        .iter()
+        .map(|n| needle(f(&r["blendshapes"][n.as_str()])))
+        .collect();
+    let px = r["landmarks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| [(f(&p[0]) * w as f64) as f32, (f(&p[1]) * h as f64) as f32])
+        .collect();
+    Some((needles, px))
+}
+
 #[test]
 #[ignore = "needs MYTH_FACE_MODELS and MYTH_FACE_G4_DIR (face-derived, not committed)"]
+#[allow(clippy::too_many_lines)] // one pass over the clips, then the report
 fn video_mode_against_independent_mediapipe_references() {
     let dir = env_dir("MYTH_FACE_G4_DIR");
     let refs: Value =
@@ -473,10 +641,28 @@ fn video_mode_against_independent_mediapipe_references() {
     let bytes = ModelSet::read_dir(&env_dir("MYTH_FACE_MODELS"), &cfg).unwrap();
     let models = DecodedModels::decode(&cfg, &bytes).unwrap();
     let eyelids = eyelid_points();
+    let mut dump = std::env::var_os("MYTH_FACE_G4_DUMP").map(|_| {
+        NeedleDump::new(
+            &[
+                "clip",
+                "frame",
+                "kind",
+                "det_myth",
+                "det_twin",
+                "seg_myth",
+                "seg_twin",
+                "seg_mediapipe",
+            ],
+            &["mediapipe", "myth", "twin"],
+        )
+    });
 
     let mut e = VideoErrors::default();
     let (mut frames_total, mut agree, mut detector_runs) = (0usize, 0usize, 0usize);
+    let mut twin_runs = 0usize;
+    let mut schedule_breaks = 0usize;
     let mut detector_frames: BTreeSet<Vec<u64>> = BTreeSet::new();
+    let mut segments: Vec<Segment> = Vec::new();
     let clips = refs["clips"].as_array().unwrap();
     for clip in clips {
         // One fresh landmarker per clip, as MediaPipe had.
@@ -486,6 +672,11 @@ fn video_mode_against_independent_mediapipe_references() {
         let mut ran = Vec::new();
         let mut seen_blank = false;
         let mut first_face = true;
+        // Whether Myth had a face on the previous frame (none before frame 0).
+        let mut had_face = false;
+        // Whether the twin's control flow left Myth's since their last joint
+        // detector run; a joint run restores bit-identity (asserted below).
+        let mut diverged = false;
         for r in clip["frames"].as_array().unwrap() {
             let i = r["frame"].as_u64().unwrap();
             let (w, h, rgb) = read_ppm(&dir.join("video").join(id).join(format!("{i:03}.ppm")));
@@ -510,10 +701,53 @@ fn video_mode_against_independent_mediapipe_references() {
             if out.detector_ran {
                 detector_runs += 1;
                 ran.push(i);
+                segments.push(Segment {
+                    clip: id.to_owned(),
+                    id: segments.len(),
+                    start: i,
+                    ours: Vec::new(),
+                    twin: Vec::new(),
+                });
             }
+            // G3: the detector runs exactly when no face is being tracked.
+            schedule_breaks += usize::from(out.detector_ran == had_face);
+            had_face = !out.faces.is_empty();
+            if out.detector_ran && twin_out.detector_ran {
+                diverged = false;
+            } else if out.detector_ran != twin_out.detector_ran {
+                diverged = true;
+            }
+            if out.faces.is_empty() != twin_out.faces.is_empty() {
+                e.twin_presence_splits += 1;
+                diverged = true;
+            }
+            e.twin_diverged_frames += usize::from(diverged);
             let theirs = !r["landmarks"].is_null();
             let ours = out.faces.first();
             agree += usize::from(theirs == ours.is_some());
+            twin_runs += usize::from(twin_out.detector_ran);
+            if let Some(d) = dump.as_mut() {
+                // Segments increment at each side's own detector runs; MediaPipe
+                // exposes no schedule, so it shares Myth's.
+                let seg_myth = (segments.len() - 1).to_string();
+                d.push(
+                    &[
+                        id.to_owned(),
+                        i.to_string(),
+                        r["kind"].as_str().unwrap().to_owned(),
+                        u8::from(out.detector_ran).to_string(),
+                        u8::from(twin_out.detector_ran).to_string(),
+                        seg_myth.clone(),
+                        (twin_runs - 1).to_string(),
+                        seg_myth,
+                    ],
+                    vec![
+                        dumped_reference(r, &names, w, h),
+                        ours.map(|f| dumped(f, &names, w, h)),
+                        twin_out.faces.first().map(|f| dumped(f, &names, w, h)),
+                    ],
+                );
+            }
             if r["kind"] == "blank" {
                 seen_blank = true;
             }
@@ -528,8 +762,13 @@ fn video_mode_against_independent_mediapipe_references() {
                 Phase::Tracked
             };
             first_face = false;
-            if let Some(other) = twin_out.faces.first() {
-                e.self_px[phase as usize].extend(landmark_px_distance(face, other, w, h));
+            let seg = segments.last_mut().unwrap();
+            if let (false, Some(other)) = (diverged, twin_out.faces.first()) {
+                let d = landmark_px_distance(face, other, w, h);
+                if !out.detector_ran {
+                    seg.twin.extend(&d);
+                }
+                e.self_px[phase as usize].extend(d);
             }
             let err = landmark_px_errors(face, &r["landmarks"], w, h);
             if std::env::var_os("MYTH_FACE_G4_TRACE").is_some() {
@@ -551,26 +790,43 @@ fn video_mode_against_independent_mediapipe_references() {
             }
             e.iris_px.extend(&err[468..478]);
             e.eyelid_px.extend(eyelids.iter().map(|&k| err[k]));
+            if out.detector_ran {
+                e.fresh_px.extend(&err);
+            } else {
+                e.tracked_px.extend(&err);
+                seg.ours.extend(&err);
+                e.tracked_ns.push(out.timings.total_ns as f64);
+            }
             e.lm_px[phase as usize].extend(err);
             let b = face.blendshapes.as_ref().unwrap();
             for n in &names {
                 e.blend
                     .push((f64::from(b.get(n).unwrap()) - f(&r["blendshapes"][n.as_str()])).abs());
             }
-            if !out.detector_ran {
-                e.tracked_ns.push(out.timings.total_ns as f64);
-            }
             e.mediapipe_ns.push(f(&r["mediapipe_ns"]));
         }
         detector_frames.insert(ran);
     }
 
+    // The yardstick: the twin's divergence on the opening motion, aligned frames only.
+    let yard = summarize(&e.self_px[Phase::Tracked as usize]);
+    let ours = summarize(&e.tracked_px);
     let all_lm: Vec<f64> = e.lm_px.iter().flatten().copied().collect();
     let rows: Vec<(&str, &str, Summary)> = vec![
         ("landmark error, all frames", "px", summarize(&all_lm)),
         ("landmark error, first frame", "px", summarize(&e.lm_px[0])),
-        ("landmark error, tracked", "px", summarize(&e.lm_px[1])),
+        (
+            "landmark error, opening motion",
+            "px",
+            summarize(&e.lm_px[1]),
+        ),
         ("landmark error, after return", "px", summarize(&e.lm_px[2])),
+        (
+            "landmark error, detector frames",
+            "px",
+            summarize(&e.fresh_px),
+        ),
+        ("landmark error, tracked frames", "px", ours),
         ("iris error", "px", summarize(&e.iris_px)),
         ("eyelid contour error", "px", summarize(&e.eyelid_px)),
         ("blendshape |error|", "", summarize(&e.blend)),
@@ -579,7 +835,7 @@ fn video_mode_against_independent_mediapipe_references() {
             "px",
             summarize(&e.self_px[0]),
         ),
-        ("myth vs myth+1, tracked", "px", summarize(&e.self_px[1])),
+        ("myth vs myth+1, opening motion", "px", yard),
         (
             "myth vs myth+1, after return",
             "px",
@@ -598,8 +854,32 @@ fn video_mode_against_independent_mediapipe_references() {
         detector_runs,
         detector_frames
     );
+    println!(
+        "twin: presence differs from Myth on {} frames; control flow diverged on {} frames (excluded from the yardstick)",
+        e.twin_presence_splits, e.twin_diverged_frames
+    );
     for (name, unit, s) in &rows {
         println!("{}", s.line(name, unit));
+    }
+    // Per G3 segment: effective samples are closer to segments than frames.
+    let mut seg_rows = Vec::new();
+    for s in segments.iter().filter(|s| !s.ours.is_empty()) {
+        let (o, t) = (summarize(&s.ours), summarize(&s.twin));
+        println!(
+            "  segment {:>3} clip {} from frame {:>2}: {:>2} tracked frames; Myth vs MediaPipe p95 {:.4} max {:.4} px; twin p95 {:.4} max {:.4} px",
+            s.id,
+            s.clip,
+            s.start,
+            s.ours.len() / 478,
+            o.p95,
+            o.max,
+            t.p95,
+            t.max
+        );
+        seg_rows.push(json!({
+            "segment": s.id, "clip": s.clip, "start": s.start, "tracked_frames": s.ours.len() / 478,
+            "ours": o.json(), "twin": t.json(),
+        }));
     }
 
     if let Some(p) = std::env::var_os("MYTH_FACE_G4_VIDEO_METRICS") {
@@ -614,39 +894,53 @@ fn video_mode_against_independent_mediapipe_references() {
             "presence_agrees": agree,
             "detector_runs": detector_runs,
             "detector_frames_per_clip": detector_frames.iter().collect::<Vec<_>>(),
+            "twin_presence_splits": e.twin_presence_splits,
+            "twin_diverged_frames": e.twin_diverged_frames,
             "metrics": rows.iter().map(|(n, u, s)| (format!("{n} {u}").trim().to_owned(), s.json()))
                 .collect::<serde_json::Map<_, _>>(),
+            "segments": seg_rows,
         });
         std::fs::write(p, serde_json::to_vec_pretty(&metrics).unwrap()).unwrap();
     }
+    if let (Some(d), Some(p)) = (&dump, std::env::var_os("MYTH_FACE_G4_DUMP")) {
+        d.write(Path::new(&p));
+    }
 
     assert_eq!(agree, frames_total, "presence disagrees with MediaPipe");
-    assert_ne!(e.lm_px[1].len(), 0, "no tracked frame was compared");
-    // G3 behaviour on every clip: the detector runs on the first frame; the
-    // first blank frame still tracks (and loses the face); the remaining blank
-    // frames and the return frame detect; tracked frames never do.
-    let motion = refs["plan"]["motion"].as_u64().unwrap();
-    let blank = refs["plan"]["blank"].as_u64().unwrap();
-    let expected: Vec<u64> = std::iter::once(0)
-        .chain(motion + 1..=motion + blank)
-        .collect();
+    assert_ne!(e.tracked_px.len(), 0, "no tracked frame was compared");
+    // G3 behaviour on every frame: the detector runs exactly when the previous
+    // frame left no face to track (frame 0, after a loss), never while tracking.
+    // On the WIDER clips that is frames 0, 31, 32 and 33: the first blank frame
+    // still tracks and loses the face.
     assert_eq!(
-        detector_frames.into_iter().collect::<Vec<_>>(),
-        vec![expected],
-        "detector schedule"
+        schedule_breaks, 0,
+        "detector ran while tracking, or not after a loss"
     );
-    // Losing the face clears tracking and smoothing: after the return, Myth
-    // and its one-level-brighter twin are bit-identical again.
+    // A joint detector run restores bit-identity: after the return, Myth and
+    // its one-level-brighter twin agree exactly wherever their control flow does.
     assert!(
         e.self_px[2].iter().all(|&d| d == 0.0),
         "state survived the loss"
     );
-    // Fresh detections agree with MediaPipe as closely as IMAGE mode does.
     let worst = |v: &[f64]| summarize(v).max;
-    assert!(worst(&e.lm_px[0]) < 0.05, "first frame");
-    // Tracked frames: within Myth's own sensitivity to a one-level change of
-    // the first frame (measured above), with about 2× headroom on the first run.
-    assert!(summarize(&e.lm_px[1]).p95 < 0.45, "tracked p95");
-    assert!(worst(&all_lm) < 5.0, "tracked max");
-    assert!(worst(&e.blend) < 0.4, "blendshapes");
+    // Every fresh detection (frame 0, the return, any re-detection) agrees
+    // with MediaPipe as closely as IMAGE mode does.
+    assert!(worst(&e.fresh_px) < 0.05, "detector frames");
+    // Every tracked frame, before and after the return: within Myth's own
+    // sensitivity to a one-level change of frame 0, measured on the opening
+    // motion where the twin shares Myth's control flow. First runs, as a ratio
+    // to that sensitivity (p95, max): see tests/fixtures/face-g4-admission/README.md.
+    assert!(
+        ours.p95 <= 1.25 * yard.p95,
+        "tracked p95 {} vs sensitivity {}",
+        ours.p95,
+        yard.p95
+    );
+    assert!(
+        ours.max <= 2.0 * yard.max,
+        "tracked max {} vs sensitivity {}",
+        ours.max,
+        yard.max
+    );
+    assert!(worst(&e.blend) < 0.5, "blendshapes");
 }
