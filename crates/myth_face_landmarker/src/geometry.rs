@@ -324,8 +324,18 @@ fn invert3(m: &[f64; 9]) -> Option<[f64; 9]> {
 /// even). Measured: this reproduces MediaPipe 1.4.0's detector input exactly
 /// on 184 of 184 faces (WIDER, SFHQ-T2I at 623 px, ChatGPT images), where a
 /// closed form with either tie rule fails on some exact ties.
+///
+/// `visit(index, xq, yq)` is called once per output pixel, `index = y·out_w + x`,
+/// in OpenCV's block order; nothing is materialised (a `256 × 256` grid of
+/// `(i64, i64)` would be 1 MiB per crop, per frame). `None` when the rect is
+/// degenerate (no inverse), before any call.
 #[allow(clippy::cast_possible_truncation)] // clamped to i32 like saturate_cast
-fn source_grid(roi: &PixelRect, out_w: usize, out_h: usize) -> Option<Vec<(i64, i64)>> {
+fn for_each_source(
+    roi: &PixelRect,
+    out_w: usize,
+    out_h: usize,
+    mut visit: impl FnMut(usize, i64, i64),
+) -> Option<()> {
     let src = box_points(roi);
     let (w, h) = (out_w as f32, out_h as f32);
     let dst = [(0.0, h), (0.0, 0.0), (w, 0.0), (w, h)];
@@ -336,7 +346,6 @@ fn source_grid(roi: &PixelRect, out_w: usize, out_h: usize) -> Option<Vec<(i64, 
         v.clamp(f64::from(i32::MIN), f64::from(i32::MAX))
             .round_ties_even() as i64
     };
-    let mut grid = vec![(0, 0); out_w * out_h];
     for y in 0..out_h {
         let yf = y as f64;
         for xb in (0..out_w).step_by(bw0) {
@@ -352,12 +361,15 @@ fn source_grid(roi: &PixelRect, out_w: usize, out_h: usize) -> Option<Vec<(i64, 
                 } else {
                     f64::from(INTER_TAB_SIZE) / wv
                 };
-                grid[y * out_w + xb + x1] =
-                    (round((x0 + m[0] * x1f) * wv), round((y0 + m[3] * x1f) * wv));
+                visit(
+                    y * out_w + xb + x1,
+                    round((x0 + m[0] * x1f) * wv),
+                    round((y0 + m[3] * x1f) * wv),
+                );
             }
         }
     }
-    Some(grid)
+    Some(())
 }
 
 /// Resample the rotated `roi` (pixels) of `frame` into a `out_w × out_h` RGB8
@@ -366,7 +378,7 @@ fn source_grid(roi: &PixelRect, out_w: usize, out_h: usize) -> Option<Vec<(i64, 
 /// `getPerspectiveTransform` and `warpPerspective` with `INTER_LINEAR`, in
 /// OpenCV's pixel convention (pixel `k`'s centre at `k`).
 ///
-/// Coordinates come from [`source_grid`]: OpenCV's own matrix path, so exact
+/// Coordinates come from [`for_each_source`]: OpenCV's own matrix path, so exact
 /// 1/32-pixel ties fall the way MediaPipe's do. The bilinear arithmetic is
 /// OpenCV's `remap` fixed point: integer weights at 15 bits,
 /// `(Σ w·v + 2¹⁴) >> 15`, saturated to `u8`. Out-of-frame taps read zero
@@ -381,60 +393,55 @@ pub fn warp_rgb(
     border: Border,
 ) -> Vec<u8> {
     let mut out = vec![0u8; out_w * out_h * 3];
-    let Some(grid) = source_grid(roi, out_w, out_h) else {
-        return out;
-    };
     // RgbFrame bounds both sides by 2^24.
     let fw = i64::try_from(frame.width()).unwrap_or(i64::MAX);
     let fh = i64::try_from(frame.height()).unwrap_or(i64::MAX);
-    for i in 0..out_h {
-        for j in 0..out_w {
-            let (xq, yq) = grid[i * out_w + j];
-            let (x0, y0) = (xq >> INTER_BITS, yq >> INTER_BITS);
-            let (fx, fy) = (
-                xq & i64::from(INTER_TAB_SIZE - 1),
-                yq & i64::from(INTER_TAB_SIZE - 1),
-            );
-            let t = i64::from(INTER_TAB_SIZE);
-            // Exact: (1-fx/32)(1-fy/32)·2^15 is an integer multiple of 32.
-            let scale = (1i64 << COEF_BITS) / (t * t);
-            let wts = [
-                (t - fx) * (t - fy) * scale,
-                fx * (t - fy) * scale,
-                (t - fx) * fy * scale,
-                fx * fy * scale,
-            ];
-            let o = (i * out_w + j) * 3;
-            let outside = x0 >= fw || x0 + 1 < 0 || y0 >= fh || y0 + 1 < 0;
-            if border == Border::Zero && outside {
-                continue; // already zero
-            }
-            let tap = |x: i64, y: i64| -> Option<[u8; 3]> {
-                match border {
-                    Border::Zero => ((0..fw).contains(&x) && (0..fh).contains(&y))
-                        .then(|| frame.pixel(x as usize, y as usize)),
-                    Border::Replicate => {
-                        Some(frame.pixel(x.clamp(0, fw - 1) as usize, y.clamp(0, fh - 1) as usize))
-                    }
-                }
-            };
-            let taps = [
-                tap(x0, y0),
-                tap(x0 + 1, y0),
-                tap(x0, y0 + 1),
-                tap(x0 + 1, y0 + 1),
-            ];
-            for ch in 0..3 {
-                let mut acc = 0i64;
-                for (wt, p) in wts.iter().zip(&taps) {
-                    if let Some(p) = p {
-                        acc += wt * i64::from(p[ch]);
-                    }
-                }
-                out[o + ch] = ((acc + (1 << (COEF_BITS - 1))) >> COEF_BITS).clamp(0, 255) as u8;
-            }
+    // A degenerate rect visits nothing and leaves the zero image.
+    let _ = for_each_source(roi, out_w, out_h, |index, xq, yq| {
+        let (x0, y0) = (xq >> INTER_BITS, yq >> INTER_BITS);
+        let (fx, fy) = (
+            xq & i64::from(INTER_TAB_SIZE - 1),
+            yq & i64::from(INTER_TAB_SIZE - 1),
+        );
+        let t = i64::from(INTER_TAB_SIZE);
+        // Exact: (1-fx/32)(1-fy/32)·2^15 is an integer multiple of 32.
+        let scale = (1i64 << COEF_BITS) / (t * t);
+        let wts = [
+            (t - fx) * (t - fy) * scale,
+            fx * (t - fy) * scale,
+            (t - fx) * fy * scale,
+            fx * fy * scale,
+        ];
+        let o = index * 3;
+        let outside = x0 >= fw || x0 + 1 < 0 || y0 >= fh || y0 + 1 < 0;
+        if border == Border::Zero && outside {
+            return; // already zero
         }
-    }
+        let tap = |x: i64, y: i64| -> Option<[u8; 3]> {
+            match border {
+                Border::Zero => ((0..fw).contains(&x) && (0..fh).contains(&y))
+                    .then(|| frame.pixel(x as usize, y as usize)),
+                Border::Replicate => {
+                    Some(frame.pixel(x.clamp(0, fw - 1) as usize, y.clamp(0, fh - 1) as usize))
+                }
+            }
+        };
+        let taps = [
+            tap(x0, y0),
+            tap(x0 + 1, y0),
+            tap(x0, y0 + 1),
+            tap(x0 + 1, y0 + 1),
+        ];
+        for ch in 0..3 {
+            let mut acc = 0i64;
+            for (wt, p) in wts.iter().zip(&taps) {
+                if let Some(p) = p {
+                    acc += wt * i64::from(p[ch]);
+                }
+            }
+            out[o + ch] = ((acc + (1 << (COEF_BITS - 1))) >> COEF_BITS).clamp(0, 255) as u8;
+        }
+    });
     out
 }
 
@@ -606,8 +613,32 @@ mod tests {
     fn detector_row0(w: usize, h: usize) -> Vec<i64> {
         let mut roi = PixelRect::whole_image(w, h);
         let _ = pad_roi(128, 128, true, &mut roi);
-        let grid = source_grid(&roi, 128, 128).unwrap();
-        grid[..128].iter().map(|&(x, _)| x).collect()
+        let mut row = vec![0; 128];
+        for_each_source(&roi, 128, 128, |i, x, _| {
+            if i < 128 {
+                row[i] = x;
+            }
+        })
+        .unwrap();
+        row
+    }
+
+    #[test]
+    fn a_degenerate_rect_yields_the_zero_image_without_visiting() {
+        let px = gradient(4, 4);
+        let f = RgbFrame::packed(4, 4, &px).unwrap();
+        let roi = PixelRect {
+            width: 0.0,
+            ..PixelRect::whole_image(4, 4)
+        };
+        let mut visits = 0;
+        assert!(for_each_source(&roi, 4, 4, |_, _, _| visits += 1).is_none());
+        assert_eq!(visits, 0);
+        assert!(
+            warp_rgb(&f, &roi, 4, 4, Border::Replicate)
+                .iter()
+                .all(|&v| v == 0)
+        );
     }
 
     #[test]
