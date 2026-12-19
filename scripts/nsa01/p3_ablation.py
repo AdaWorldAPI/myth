@@ -76,6 +76,59 @@ def R(x):
     r = even if MODE == "even" else away
     STATS["neg_to_zero"] += int((fin & (a < 0) & (r == 0)).sum())
     return r + 0.0  # no signed zero survives the later integer cast in either mode
+
+
+class GuardRefusal(Exception):
+    """The DIV guard refused an operand pair: the frame gets no coded result (fail closed)."""
+
+
+def pow2_guard(p0, p1, lim, mode):
+    """ndarray #466 `guard_div_operands_pow2`, elementwise, in integers.
+
+    k is the smallest shift with max(|n|, |d|) / 2^k fitting `lim` (bit length of
+    (peak - 1) // lim, as #466 computes it, no float logarithm); each magnitude is
+    rounded once (ties to even, or half up for `away`), then the sign is applied, so
+    a rounded zero is +0. Returns (n', d', k, refused): refused marks an original zero
+    divisor or one the shift rounded to zero. A caller must not read a table for a
+    refused element."""
+    p0, p1 = np.broadcast_arrays(np.asarray(p0, np.int64), np.asarray(p1, np.int64))
+    m0, m1 = np.abs(p0), np.abs(p1)
+    peak = np.maximum(m0, m1)
+    k = np.zeros(peak.shape, np.int64)
+    for kk in range(0, 51):  # lim * 2^kk stays far inside int64 for lim <= 255 * 2^12
+        k += peak > (np.int64(lim) << kk)
+
+    def rnd(mag):
+        q = mag >> k
+        r = mag & ((np.int64(1) << k) - 1)
+        half = np.where(k > 0, np.int64(1) << np.maximum(k - 1, 0), 0)
+        if mode == "even":
+            up = (k > 0) & ((r > half) | ((r == half) & (q & 1 == 1)))
+        else:
+            up = (k > 0) & (r >= half)
+        return q + up
+
+    q0 = np.where(p0 < 0, -rnd(m0), rnd(m0))
+    q1 = np.where(p1 < 0, -rnd(m1), rnd(m1))
+    refused = (p1 == 0) | (q1 == 0)
+    return q0, q1, k, refused
+
+
+def _guard_selftest():
+    """The #466 witnesses (lim 255): both counterexamples refuse, safe pairs pass."""
+    def g(n, d, mode):
+        q0, q1, k, ref = pow2_guard(np.array([n]), np.array([d]), 255, mode)
+        return (int(q0[0]), int(q1[0]), int(k[0]), bool(ref[0]))
+    assert g(510, 1, "even")[3] and g(1024, 1, "away")[3], "rounded-zero divisors must refuse"
+    assert g(512, 0, "away")[3], "an original zero divisor must refuse"
+    assert g(510, 2, "even") == (255, 1, 1, False) and g(1020, 2, "away") == (255, 1, 2, False)
+    assert g(-1020, -2, "away") == (-255, -1, 2, False) and g(300, -300, "away") == (150, -150, 1, False)
+    assert g(255, -255, "even") == (255, -255, 0, False) and g(0, 7, "even") == (0, 7, 0, False)
+    assert g(256, 1, "even") == (128, 0, 1, True) and g(256, 1, "away") == (128, 1, 1, False)
+
+
+if os.environ.get("P3_POW2_DIV") == "1":
+    _guard_selftest()
 # ---- the lane, verbatim from codec9_e2e.py (lines 37..215) ----
 L = 255
 CODES = np.arange(-L, L + 1)
@@ -183,6 +236,12 @@ class Count:
     def __init__(self):
         self.wide = {}
         self.satread = {}
+        self.cur = None  # "pos:OPNAME" of the op being executed (set by the run loop)
+        self.frame = {}  # saturated table reads of the current frame, per op
+
+    def saturated(self, tens, n):
+        self.satread[tens] = self.satread.get(tens, 0) + n
+        self.frame[self.cur] = self.frame.get(self.cur, 0) + n
 
 
 def _split(c, tens, cnt):
@@ -190,7 +249,7 @@ def _split(c, tens, cnt):
     x = np.asarray(c, np.float64) / F
     over = np.abs(x) > L
     if over.any():
-        cnt.satread[tens] = cnt.satread.get(tens, 0) + int(over.sum())
+        cnt.saturated(tens, int(over.sum()))
     x = np.clip(x, -L, L)
     i0 = np.clip(np.floor(x), -L, L - 1)
     return (i0 + L).astype(np.int64), x - i0
@@ -257,25 +316,25 @@ def run_op(k, a, cnt):
     def idx(c, tens):
         over = np.abs(c) > L
         if over.any():
-            cnt.satread[tens] = cnt.satread.get(tens, 0) + int(over.sum())
+            cnt.saturated(tens, int(over.sum()))
         return sat(c) + L
 
     if name in ("ADD", "SUB", "MUL", "DIV", "SQUARED_DIFFERENCE"):
         p0 = t["c0"] if "c0" in t else a[0]
         p1 = t["c1"] if "c1" in t else a[1]
         # Codex power-of-two arm (added, P3_POW2_DIV=1): before the DIV table read, shift numerator
-        # and divisor codes right by a common k = ceil(log2(max|code| / 255)), rounding with R, so both
-        # fit the table; the real ratio is invariant, the shifted-out bits are lost. Counted.
+        # and divisor codes right by the common k of ndarray #466 (`pow2_guard`), so both fit the
+        # table; the real ratio is invariant, the shifted-out bits are lost. FAIL CLOSED: an original
+        # or rounded zero divisor raises GuardRefusal; the frame then has no coded result.
         if name == "DIV" and os.environ.get("P3_POW2_DIV") == "1":
             p0, p1 = np.broadcast_arrays(np.asarray(p0, np.int64), np.asarray(p1, np.int64))
-            m = np.maximum(np.abs(p0), np.abs(p1)).astype(np.float64)
-            kk = np.where(m > L * F, np.ceil(np.log2(np.maximum(m, 1) / (L * F))), 0)
-            d = 2.0 ** kk
-            q0, q1 = R(p0 / d).astype(np.int64), R(p1 / d).astype(np.int64)
+            q0, q1, kk, refused = pow2_guard(p0, p1, int(L * F), MODE)
             POW2["shifted"] += int((kk > 0).sum()); POW2["maxk"] = max(POW2["maxk"], int(kk.max()))
             POW2["zero_div"] += int(((q1 == 0) & (p1 != 0)).sum()); POW2["n"] += int(p0.size)
             POW2["orig_zero_div"] = POW2.get("orig_zero_div", 0) + int((p1 == 0).sum())
             POW2_PAIRS.append(np.stack([p0.ravel(), p1.ravel(), q0.ravel(), q1.ravel()], 1))
+            if refused.any():
+                raise GuardRefusal(f"{int(refused.sum())} refused DIV operand pairs")
             p0, p1 = q0, q1
         if RES:
             p0 = p0 * F if "c0" in t else p0  # a constant operand is an exact needle
@@ -328,30 +387,51 @@ if os.environ.get("P3_LIST_OPS"):
         for pos, k in enumerate(OPS):
             nm, o, ins_, outs_ = GR.ops[k]
             fh.write(f"{pos}\t{k}\t{nm}\t{GR.shape(outs_[0])}\n")
+def _post_op(pos, k, name, ins, outs, cv, refv):
+    # Oracle substitution (added): the first FIXK ops take the oracle's own value,
+    # encoded at the same calibrated scale, so only ops from FIXK on are coded.
+    if pos < FIXK or pos in FIX_ONLY:
+        cv[outs[0]] = enc(refv[outs[0]], S[outs[0]])
+    # Exact-op control (added): a binary op at position pos computed in f64 from its CODED
+    # operands (decoded at their scales; saturated to ±255 as the table read would, or wide),
+    # then encoded once. Separates the 511×511 table's rounding from operand saturation.
+    if pos in EXACT_OP and name in ("DIV", "MUL", "ADD", "SUB"):
+        ops_ = [(CV[i_] if i_ in CV else (sat(cv[i_]) if EXACT_SAT else cv[i_]) * S[i_]) for i_ in ins[:2]]
+        p0, p1 = (np.asarray(v, np.float64) for v in ops_)
+        f = {"DIV": np.divide, "MUL": np.multiply, "ADD": np.add, "SUB": np.subtract}[name]
+        cv[outs[0]] = enc(f(p0, p1), S[outs[0]])
+
+
+CENSUS, REFUSED = [], []  # per frame: saturated table reads per op; frames the guard refused
+FORCE_REFUSE = {int(p) for p in os.environ.get("P3_FORCE_REFUSE", "").split(",") if p}  # can-fire check
 for n_i, i in enumerate(HOLD):
     x = inp(i)
     refv = harness.run_all(GR, x)
     ref.append(np.round(np.asarray(refv[OUT]).reshape(-1) / S[OUT]).astype(np.int64) + 0)  # oracle: unchanged
     cv = {IN: enc(x, S[IN] / F)}
-    for pos, k in enumerate(OPS):
-        name, o, ins, outs = GR.ops[k]
-        cv[outs[0]] = run_op(k, [cv[i_] if i_ >= 0 and i_ not in CV else None for i_ in ins], cnt)
-        # Oracle substitution (added): the first FIXK ops take the oracle's own value,
-        # encoded at the same calibrated scale, so only ops from FIXK on are coded.
-        if pos < FIXK or pos in FIX_ONLY:
-            cv[outs[0]] = enc(refv[outs[0]], S[outs[0]])
-        # Exact-op control (added): a binary op at position pos computed in f64 from its CODED
-        # operands (decoded at their scales; saturated to ±255 as the table read would, or wide),
-        # then encoded once. Separates the 511×511 table's rounding from operand saturation.
-        if pos in EXACT_OP and name in ("DIV", "MUL", "ADD", "SUB"):
-            ops_ = [(CV[i_] if i_ in CV else (sat(cv[i_]) if EXACT_SAT else cv[i_]) * S[i_]) for i_ in ins[:2]]
-            p0, p1 = (np.asarray(v, np.float64) for v in ops_)
-            f = {"DIV": np.divide, "MUL": np.multiply, "ADD": np.add, "SUB": np.subtract}[name]
-            cv[outs[0]] = enc(f(p0, p1), S[outs[0]])
+    cnt.frame = {}
+    try:
+        if n_i in FORCE_REFUSE:
+            raise GuardRefusal("forced (P3_FORCE_REFUSE)")
+        for pos, k in enumerate(OPS):
+            name, o, ins, outs = GR.ops[k]
+            cnt.cur = f"{pos}:{name}"
+            cv[outs[0]] = run_op(k, [cv[i_] if i_ >= 0 and i_ not in CV else None for i_ in ins], cnt)
+            _post_op(pos, k, name, ins, outs, cv, refv)
+    except GuardRefusal as e:
+        REFUSED.append(n_i)
+        CENSUS.append({"row": n_i, "refused": str(e), "satread": dict(cnt.frame)})
+        coded.append(np.full(52, -1, np.int64))  # no coded result: excluded downstream, never a value
+        print(f"row {n_i + 1}/{len(HOLD)} REFUSED: {e}", file=sys.stderr, flush=True)
+        continue
+    CENSUS.append({"row": n_i, "refused": None, "satread": dict(cnt.frame)})
     coded.append(R(np.asarray(cv[OUT]).reshape(-1) / F).astype(np.int64))
     print(f"row {n_i + 1}/{len(HOLD)}", file=sys.stderr, flush=True)
 coded, ref = np.stack(coded), np.stack(ref)
 n = len(present)
+np.save(os.path.join(D, "p3_refused.npy"), np.array(REFUSED, np.int64))
+with open(os.path.join(D, "p3_frame_census.json"), "w") as fh:
+    _json.dump(CENSUS, fh)
 coded.astype("<i2").tofile(os.path.join(D, f"p3_coded_{n}x52.i16"))
 ref.astype("<i2").tofile(os.path.join(D, f"p3_ref_{n}x52.i16"))
 np.save(os.path.join(D, "p3_rows.npy"), np.array(present))
@@ -368,6 +448,8 @@ for r in body:
 wide = 0
 for j, i in enumerate(present):
     c = coded[j]
+    if j in REFUSED:  # fail closed: absent, never a numeric row
+        continue
     if c.min() < 0 or c.max() > 255:
         wide += 1
         continue
@@ -378,9 +460,10 @@ text = "\n".join(["\t".join(hd)] + ["\t".join(r) for r in body]) + "\n"
 with open(os.path.join(D, "rows.tsv.new"), "w") as fh:
     fh.write(text)
 os.replace(os.path.join(D, "rows.tsv.new"), os.path.join(D, "rows.tsv"))
-print(f"P3: {n} rows coded; {wide} with a wide output needle (absent); "
+_ok = np.array([j not in REFUSED for j in range(n)], bool)
+print(f"P3: {n} rows coded; {len(REFUSED)} refused by the DIV guard (absent); {wide} with a wide output needle (absent); "
       f"saturated table reads {sum(cnt.satread.values())}, wide escapes {sum(cnt.wide.values())}; "
-      f"f64 reference vs coded needles differ on {int((coded != ref).sum())} of {coded.size}")
+      f"f64 reference vs coded needles differ on {int((coded != ref)[_ok].sum())} of {coded[_ok].size} (refused rows excluded)")
 
 print("ROUNDING", MODE, _json.dumps(STATS))
 print("POW2", _json.dumps(POW2))

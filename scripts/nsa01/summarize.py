@@ -14,10 +14,14 @@ n = len(rows)
 c = np.fromfile(os.path.join(D, f"p3_coded_{n}x52.i16"), "<i2").reshape(n, 52).astype(np.int64)
 r = np.fromfile(os.path.join(D, f"p3_ref_{n}x52.i16"), "<i2").reshape(n, 52).astype(np.int64)
 sub = os.environ.get("ROWS", "all")  # all | odd | even, by position among the coded faces
-if sub != "all":
-    keep = np.arange(n) % 2 == (1 if sub == "odd" else 0)
-    c, r = c[keep], r[keep]
-    label = f"{label} [{sub} faces: {int(keep.sum())}]"
+keep = np.ones(n, bool) if sub == "all" else np.arange(n) % 2 == (1 if sub == "odd" else 0)
+ref_path = os.path.join(D, "p3_refused.npy")  # frames the DIV guard refused: absent, never values
+refused = np.zeros(n, bool)
+if os.path.exists(ref_path):
+    refused[np.load(ref_path)] = True
+label = f"{label} [{sub} faces: {int(keep.sum())}, refused {int((keep & refused).sum())}]"
+keep &= ~refused
+c, r = c[keep], r[keep]
 c = np.clip(c, 0, 255)  # the output ruler: ordinals 0..255 (no row was wide in any arm so far)
 d = c - r
 PAIRS = [(1, 2), (4, 5), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16), (17, 18), (19, 20), (21, 22), (24, 26),
