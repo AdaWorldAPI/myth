@@ -20,6 +20,17 @@ Each tool is a standalone cargo package (`[workspace]`, not a member of Myth's w
 | `delta_lane/` | **Approximate** sparse update in DeltaCNN style. Each conv site keeps a reference input and updates a position only when it moved by more than τ × the layer's absmax, so sub-τ drift accumulates. A dense keyframe runs every M calls. Prints the share of MACs done and the error against MediaPipe. Usage: `delta_lane MODEL_DIR FRAME_DIR FPS MP_LANDMARKS.f32 MP_NEEDLES.u8 TAU M` |
 | `surprise_gate/` | Frame-level gate. The eye and mouth regions are read as palette-256 luma, bitplanes 7..4 are XORed and popcounted, and ndarray's `RollingFloor` (reused, not copied) fires at `SigmaLevel(k)`. Skipped frames reuse the last inferred output. Usage: `surprise_gate FRAME_DIR LM_MYTH.f32 NEEDLES_MYTH.u8 LM_MP.f32 NEEDLES_MP.u8` |
 
+## Lane provenance
+
+Myth's `ExecutionPolicy` has only `Oracle`, and `FaceLandmarker::with_stages` requires every stage to report the config's policy. So every research stage here reports `Oracle`, and `FrameTimings` carries that label for every lane. **Each tool therefore prints a `lanes:` line, and that line is the authoritative label.** A real research policy variant would be a Myth API change and needs Jan.
+
+| Tool | Detector | FaceMesh | Blendshapes |
+|---|---|---|---|
+| `improved_witness` (compared landmarker) | parity oracle | improved + SIMD ADD | improved + SIMD ADD with `BS_SIMD=1`, else parity oracle |
+| `delta_lane` | parity oracle | improved + delta update | dense improved |
+| `sparse_delta` (ROIs and recorded conv inputs) | parity oracle | improved | — |
+| `surprise_gate` | runs no model: it gates a Myth landmark and needle dump passed in (the published numbers use Myth's parity-oracle dump of the clip) | | |
+
 ## Results (blink clip, 241 frames, 1280×704, 24 fps)
 
 | Measurement | Result |
@@ -27,11 +38,11 @@ Each tool is a standalone cargo package (`[workspace]`, not a member of Myth's w
 | Improved lane, output hash | `cbac73d8f31e7a58`, identical natively (x86-64-v4) and in wasm32+simd128, with the emulated and the plain f64 madd alike |
 | Improved lane + SIMD ADD, per frame | 152 ms native; 232 ms in wasm (wasmtime) with the patch. Without the patch the emulated f64 FMA makes wasm 884 ms |
 | Improved lane vs MediaPipe | p95 0.2068 px, max 1.1572 px. **Passes G4** (p95 ≤ 0.3265); the parity oracle gives p95 0.3701 px |
-| Bit-exact sparse update | Recomputes 93 % of conv MACs (frozen crop) or 98 % (tracked). Codec noise changes 56 % of crop positions, and receptive fields fill up by about half depth. **Not worth building.** |
+| Bit-exact sparse update | Recomputes 93.2 % of conv MACs (frozen crop) or 98.0 % (tracked). Codec noise changes 56 % of crop positions, and receptive fields fill up by about half depth. **Not worth building.** At τ = 0.01 the same density is 22.1 % (frozen) or 36.3 % (tracked). Rerun with improved-lane ROIs after review; the numbers are unchanged to three digits. |
 | Approximate delta, τ = 0.001 | 79 % of MACs; landmarks p95 1.5–2.6 px. **Fails G4**; all 12 MediaPipe blink frames still detected |
 | Approximate delta, τ = 0.01 | 25–40 % of MACs; landmarks p95 14–15 px. **All 12 blink frames still detected** |
 | Approximate delta, τ = 0.03 | Tracking is lost: the error feeds back through the ROI |
-| Surprise gate, k ≤ 8 | 33 % of frames inferred, 2 of 2 MediaPipe blink events caught, about 0.5 ms per frame. Reused landmarks fail G4 during head motion (max 45 px) |
+| Surprise gate, k ≤ 8 | 33 % of frames inferred, 2 of 2 MediaPipe blink events caught. The gate costs 0.35–0.38 ms per evaluation (239–240 evaluations; every non-forced frame is evaluated whether or not it then fires) and 0.35–0.37 ms amortized per input frame. The earlier "≈ 0.5 ms" divided by skipped frames only. Reused landmarks fail G4 during head motion (max 45 px) |
 
 ## Implementation asks (Kimi / lance-graph-primary), as discussed
 

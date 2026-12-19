@@ -7,7 +7,12 @@
 //! effective input: outputs whose window saw no update reproduce their previous value exactly, so
 //! this is the sparse update's result, computed densely. Recompute work = MACs of outputs whose
 //! window covers an updated position. Every M-th FaceMesh call is a dense keyframe (reference := input).
-//! usage: deltalane MODEL_DIR FRAME_DIR FPS MP_LANDMARKS.f32 MP_NEEDLES.u8 TAU KEYFRAME_M
+//!
+//! Lane provenance (Kimi review, myth #22): detector = parity oracle; FaceMesh = improved lane with the
+//! delta update; blendshapes = dense improved lane. Myth's `ExecutionPolicy` has only `Oracle` and
+//! `with_stages` requires a match, so the research stages report `Oracle`; the printed `lanes:` line
+//! is the authoritative label.
+//! usage: delta_lane MODEL_DIR FRAME_DIR FPS MP_LANDMARKS.f32 MP_NEEDLES.u8 TAU KEYFRAME_M
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -204,9 +209,11 @@ impl<'m> DeltaStage<'m> {
 }
 
 impl NeuralStage for DeltaStage<'_> {
+    /// NOT the lane's identity: Myth has no research policy variant and `with_stages` requires a
+    /// match, so this reports `Oracle`. The printed `lanes:` line is the authoritative label.
     fn policy(&self) -> ExecutionPolicy {
         ExecutionPolicy::Oracle
-    } // label only: scratch
+    }
     fn run(&self, inputs: Vec<StageTensor>) -> Result<Vec<StageTensor>, StageError> {
         let values = inputs
             .into_iter()
@@ -267,9 +274,14 @@ fn main() {
     );
     let mp: Vec<f32> = std::fs::read(&a[4])
         .unwrap()
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
         .collect();
+    println!(
+        "lanes: detector parity oracle | FaceMesh improved + delta update | blendshapes dense improved (stage policy() reports Oracle: Myth has no research variant)"
+    );
     let mp_nd = std::fs::read(&a[5]).unwrap();
     let (tau, m): (f32, usize) = (a[6].parse().unwrap(), a[7].parse().unwrap());
     let mut cfg = FaceLandmarkerConfig::float16_v1(ExecutionPolicy::Oracle);

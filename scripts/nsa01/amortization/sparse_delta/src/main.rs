@@ -5,21 +5,87 @@
 //! changed) recomputing exactly those outputs reproduces the dense result bit for bit, because each
 //! output depends only on its own window. Work is weighted by multiply-accumulates.
 //! Two crop modes: FROZEN (the first tracked ROI for every frame) and TRACKED (each frame's own ROI).
-//! usage: sparsedelta MODEL_DIR FRAME_DIR FPS
+//!
+//! Lane provenance (Kimi review, myth #22): the ROIs come from a landmarker whose detector runs on
+//! the parity oracle and whose FaceMesh runs on the improved lane, the same composition as
+//! `improved_witness` and `delta_lane`; the recorded conv inputs are improved-lane FaceMesh inputs.
+//! Myth's `ExecutionPolicy` has only `Oracle`, so the research stage reports `Oracle`; the printed
+//! `lanes:` line is the authoritative label.
+//! usage: sparse_delta MODEL_DIR FRAME_DIR FPS
 use std::path::PathBuf;
 
-use lance_graph_tflite::exec::{Hook, Prepared, Site};
+use lance_graph_tflite::exec::{Hook, Prepared, Reference, Site};
 use lance_graph_tflite::kernels::{Config, Math, Operand, Rounding};
-use lance_graph_tflite::model::{Builtin, Op, Options, Padding, Tensor};
+use lance_graph_tflite::model::{Builtin, Model, Op, Options, Padding, Tensor};
 use lance_graph_tflite::value::{Data, KResult, Value};
 use myth_face_landmarker::config::Fit;
 use myth_face_landmarker::geometry::{encode_image, pad_roi, warp_rgb};
-use myth_face_landmarker::oracle::{DecodedModels, ModelSet};
-use myth_face_landmarker::stage::TensorData;
+use myth_face_landmarker::oracle::{DecodedModels, ModelSet, prepare_stage};
+use myth_face_landmarker::stage::{StageSpec, TensorData};
 use myth_face_landmarker::{
-    ExecutionPolicy, FaceLandmarker, FaceLandmarkerConfig, InputEncoding, NormRect, RgbFrame,
-    RunningMode, Timestamp,
+    ExecutionPolicy, FaceLandmarker, FaceLandmarkerConfig, InputEncoding, NeuralStage, NormRect,
+    RgbFrame, RunningMode, StageError, StageTensor, Stages, Timestamp,
 };
+
+/// FaceMesh on the improved lane, used to generate the ROIs; outputs located by name.
+struct ImprovedStage<'m> {
+    prepared: Prepared<'m>,
+    positions: Vec<usize>,
+}
+
+impl<'m> ImprovedStage<'m> {
+    fn new(model: &'m Model<'m>, spec: &StageSpec) -> Self {
+        let g = &model.subgraphs[0];
+        let positions = spec
+            .outputs
+            .iter()
+            .map(|b| {
+                g.outputs
+                    .iter()
+                    .position(|&t| g.tensors[t as usize].name == b.name)
+                    .expect("output")
+            })
+            .collect();
+        Self {
+            prepared: Prepared::new(model, IMPROVED).expect("prepare"),
+            positions,
+        }
+    }
+}
+
+impl NeuralStage for ImprovedStage<'_> {
+    /// NOT the lane's identity: Myth has no research policy variant and `with_stages` requires a
+    /// match, so this reports `Oracle`. The printed `lanes:` line is the authoritative label.
+    fn policy(&self) -> ExecutionPolicy {
+        ExecutionPolicy::Oracle
+    }
+    fn run(&self, inputs: Vec<StageTensor>) -> Result<Vec<StageTensor>, StageError> {
+        let values = inputs
+            .into_iter()
+            .map(|t| match t.data {
+                TensorData::F32(v) => Ok(Value {
+                    shape: t.shape,
+                    data: Data::F32(v),
+                }),
+                TensorData::U8(_) => Err(StageError::ElementType {
+                    expected: "f32",
+                    got: "u8",
+                }),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let outs = self
+            .prepared
+            .infer(values, &mut Reference)
+            .map_err(|e| StageError::Execution(e.0))?;
+        self.positions
+            .iter()
+            .map(|&p| match &outs[p].data {
+                Data::F32(d) => Ok(StageTensor::f32(outs[p].shape.clone(), d.clone())),
+                _ => Err(StageError::Execution("non-f32 output".into())),
+            })
+            .collect()
+    }
+}
 
 const IMPROVED: Config = Config {
     rounding: Rounding::Double,
@@ -173,7 +239,23 @@ fn main() {
     cfg.options.running_mode = RunningMode::Video;
     let set = ModelSet::read_dir(&models_dir, &cfg).unwrap();
     let models = DecodedModels::decode(&cfg, &set).unwrap();
-    let mut lm = FaceLandmarker::prepare(cfg.clone(), &models).unwrap();
+    println!(
+        "lanes: ROIs from detector parity oracle + FaceMesh improved | recorded conv inputs: FaceMesh improved (stage policy() reports Oracle: Myth has no research variant)"
+    );
+    let stages = Stages {
+        detector: prepare_stage(
+            ExecutionPolicy::Oracle,
+            &models.detector,
+            &cfg.detector.stage_spec(),
+        )
+        .unwrap(),
+        landmarks: Box::new(ImprovedStage::new(
+            &models.landmarks,
+            &cfg.landmarks.stage_spec(),
+        )),
+        blendshapes: None,
+    };
+    let mut lm = FaceLandmarker::with_stages(cfg.clone(), stages).unwrap();
     let mut files: Vec<PathBuf> = std::fs::read_dir(&frames_dir)
         .unwrap()
         .map(|e| e.unwrap().path())

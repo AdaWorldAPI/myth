@@ -6,6 +6,13 @@
 //! hashes across native and wasm32+simd128 are the bit-exactness witness for browser offload.
 //! The conv / depthwise / PReLU #467 paths below are kept for comparison runs but are disabled
 //! (`simd_replace` returns early for everything except ADD).
+//!
+//! Lane provenance (Kimi review, myth #22): Myth's `ExecutionPolicy` has only `Oracle`, and
+//! `FaceLandmarker::with_stages` requires every stage to report the config's policy, so the research
+//! stage below reports `Oracle` and `FrameTimings` carries that label for every lane. The `lanes:` line
+//! this tool prints is the authoritative label; a real research policy variant is a Myth API change.
+//! The compared landmarker's detector runs on the parity oracle; FaceMesh (and blendshapes with
+//! BS_SIMD=1) run on the improved lane.
 //! usage: improved_witness MODEL_DIR FRAME_DIR FPS [MEDIAPIPE_LANDMARKS.f32]
 //! env: BS_SIMD=1 also runs blendshapes on the improved stage.
 use std::cell::RefCell;
@@ -15,7 +22,7 @@ use lance_graph_tflite::exec::{Hook, Prepared, Site};
 use lance_graph_tflite::kernels::Operand;
 use lance_graph_tflite::model::{Act, Builtin, Model, Op, Options, Padding, Tensor};
 use lance_graph_tflite::value::{Data, KResult, Value};
-use myth_face_landmarker::oracle::{DecodedModels, ModelSet, ORACLE_CONFIG, prepare_stage};
+use myth_face_landmarker::oracle::{DecodedModels, ModelSet, prepare_stage};
 use myth_face_landmarker::stage::{StageSpec, TensorData};
 use myth_face_landmarker::{
     ExecutionPolicy, FaceLandmarker, FaceLandmarkerConfig, NeuralStage, RgbFrame, RunningMode,
@@ -31,7 +38,8 @@ const IMPROVED: lance_graph_tflite::kernels::Config = lance_graph_tflite::kernel
     math: lance_graph_tflite::kernels::Math::Improved,
 };
 
-/// Replaces f32 CONV_2D, DEPTHWISE_CONV_2D and per-channel PRELU with #467; everything else stays Reference.
+/// Runs every op on the improved lane, replacing only same-shape f32 ADD with
+/// `ndarray::simd::add_f32_inplace`. The #467 conv / depthwise / PReLU arms are disabled.
 struct SimdHook {
     replaced: usize,
     simd: bool,
@@ -57,7 +65,7 @@ impl Hook for SimdHook {
             None
         };
         let (r, tag) = match r {
-            Some(v) => (v, format!("{:?} [#467]", op.op)),
+            Some(v) => (v, format!("{:?} [simd]", op.op)),
             None => (
                 lance_graph_tflite::kernels::eval(op, ins, o, IMPROVED),
                 format!("{:?}", op.op),
@@ -192,7 +200,7 @@ impl SimdHook {
     }
 }
 
-/// The FaceMesh stage on the SIMD hook; outputs located by name as the spec orders them.
+/// An improved-lane stage on the SIMD hook; outputs located by name as the spec orders them.
 struct SimdStage<'m> {
     prepared: Prepared<'m>,
     positions: Vec<usize>,
@@ -226,9 +234,11 @@ impl<'m> SimdStage<'m> {
 }
 
 impl NeuralStage for SimdStage<'_> {
+    /// NOT the lane's identity: Myth has no research policy variant and `with_stages` requires a
+    /// match, so this reports `Oracle`. The printed `lanes:` line is the authoritative label.
     fn policy(&self) -> ExecutionPolicy {
         ExecutionPolicy::Oracle
-    } // label only; this run is a scratch experiment
+    }
     fn run(&self, inputs: Vec<StageTensor>) -> Result<Vec<StageTensor>, StageError> {
         let values = inputs
             .into_iter()
@@ -303,10 +313,21 @@ fn main() {
     let mp: Option<Vec<f32>> = a.get(4).map(|f| {
         std::fs::read(f)
             .unwrap()
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes(*c))
             .collect()
     });
+    let bs_improved = std::env::var_os("BS_SIMD").is_some();
+    println!(
+        "lanes: reference = parity oracle (all stages) | compared = detector parity oracle, FaceMesh improved + simd ADD, blendshapes {} (stage policy() reports Oracle for every lane: Myth has no research variant)",
+        if bs_improved {
+            "improved + simd ADD"
+        } else {
+            "parity oracle"
+        }
+    );
     let mut cfg = FaceLandmarkerConfig::float16_v1(ExecutionPolicy::Oracle);
     cfg.options.running_mode = RunningMode::Video;
     cfg.options.output_face_blendshapes = true;
@@ -323,7 +344,7 @@ fn main() {
     let stages = Stages {
         detector: prepare_stage(p, &models.detector, &cfg.detector.stage_spec()).unwrap(),
         landmarks: simd_stage,
-        blendshapes: Some(if std::env::var_os("BS_SIMD").is_some() {
+        blendshapes: Some(if bs_improved {
             Box::new(SimdStage::new(
                 models.blendshapes.as_ref().unwrap(),
                 &cfg.blendshapes.stage_spec(),
@@ -346,7 +367,7 @@ fn main() {
     let mut out_hash: u64 = 0xcbf2_9ce4_8422_2325;
     for (i, (w, h, rgb)) in preloaded.iter().enumerate() {
         let (w, h) = (*w, *h);
-        let frame = RgbFrame::packed(w, h, &rgb).unwrap();
+        let frame = RgbFrame::packed(w, h, rgb).unwrap();
         let ts = Timestamp(((i as f64 * 1000.0 / fps).round() as u64) * 1_000_000);
         let ro = oracle.detect_for_video(&frame, ts).unwrap();
         let rs = simd.detect_for_video(&frame, ts).unwrap();
@@ -396,7 +417,7 @@ fn main() {
         }
     }
     println!(
-        "output hash (hooked landmarker, landmarks + blendshapes, all frames): {out_hash:016x}"
+        "output hash (compared landmarker, landmarks + blendshapes, all frames): {out_hash:016x}"
     );
     let q = |v: &mut Vec<f64>, p: f64| {
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -408,11 +429,11 @@ fn main() {
     };
     let replaced = unsafe { *(*replaced_ptr).borrow() };
     println!(
-        "frames {} | presence split {presence_split} | ops replaced by #467 over the run: {replaced}",
+        "frames {} | presence split {presence_split} | ADDs replaced by simd::add_f32_inplace over the run: {replaced}",
         files.len()
     );
     println!(
-        "landmarks, SIMD vs oracle: mean {:.5} p95 {:.5} max {:.5} px",
+        "landmarks, compared vs reference: mean {:.5} p95 {:.5} max {:.5} px",
         lm_err.iter().sum::<f64>() / lm_err.len() as f64,
         q(&mut lm_err, 0.95),
         q(&mut lm_err, 1.0)
@@ -426,18 +447,18 @@ fn main() {
         needle_diff.iter().max().unwrap()
     );
     println!(
-        "FaceMesh stage, tracked frames, median: oracle {} ns, SIMD {} ns",
+        "FaceMesh stage, tracked frames, median: reference {} ns, compared {} ns",
         med(&mut t_o),
         med(&mut t_s)
     );
     println!(
-        "whole tracked frame, median: oracle {} ns, SIMD {} ns",
+        "whole tracked frame, median: reference {} ns, compared {} ns",
         med(&mut tot_o),
         med(&mut tot_s)
     );
     if !mp_o.is_empty() {
         println!(
-            "vs MediaPipe landmarks: oracle mean {:.4} p95 {:.4} max {:.4} px | SIMD mean {:.4} p95 {:.4} max {:.4} px",
+            "vs MediaPipe landmarks: reference mean {:.4} p95 {:.4} max {:.4} px | compared mean {:.4} p95 {:.4} max {:.4} px",
             mp_o.iter().sum::<f64>() / mp_o.len() as f64,
             q(&mut mp_o, 0.95),
             q(&mut mp_o, 1.0),
@@ -448,10 +469,10 @@ fn main() {
     }
     let calls = *CALLS.lock().unwrap() as u128;
     let mut rows: Vec<(String, (u64, u128))> = PROF.lock().unwrap().clone().into_iter().collect();
-    rows.sort_by(|a, b| b.1.1.cmp(&a.1.1));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.1.1));
     let total: u128 = rows.iter().map(|r| r.1.1).sum();
     println!(
-        "per FaceMesh inference ({calls} inferences), hooked stage: ops by time (ns per inference):"
+        "per improved-stage inference ({calls} inferences), compared landmarker: ops by time (ns per inference):"
     );
     for (k, (n, ns)) in rows {
         println!(

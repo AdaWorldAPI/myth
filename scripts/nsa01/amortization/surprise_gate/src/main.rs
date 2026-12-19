@@ -5,7 +5,12 @@
 //! distribution of UNCHANGED weighted bits over skipped frames; a region whose value falls below
 //! the floor's SigmaLevel(k) cut is a surprise and the frame is inferred. Inferred frames take
 //! Myth's own output for that frame; skipped frames reuse the last inferred output.
-//! usage: sgate FRAME_DIR LM_MYTH.f32 NEEDLES_MYTH.u8 LM_MP.f32 NEEDLES_MP.u8
+//!
+//! Lane provenance: the gate runs no model. "Myth's output" is whatever dump is passed in; the
+//! published numbers used Myth's parity-oracle dump of the blink clip.
+//! Timing (Kimi review, myth #22): the gate cost is reported per gate evaluation (every non-forced
+//! frame, whether it then fires or not) and amortized per input frame.
+//! usage: surprise_gate FRAME_DIR LM_MYTH.f32 NEEDLES_MYTH.u8 LM_MP.f32 NEEDLES_MP.u8
 use ndarray::hpc::rolling_floor::{RollingFloor, SigmaLevel};
 use std::path::PathBuf;
 
@@ -39,8 +44,10 @@ fn read_ppm(p: &PathBuf) -> (usize, usize, Vec<u8>) {
 fn f32s(p: &str) -> Vec<f32> {
     std::fs::read(p)
         .unwrap()
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
         .collect()
 }
 
@@ -147,8 +154,16 @@ fn main() {
         mp_smiles.len()
     );
     println!(
-        "{:>3} {:>3} | {:>9} | {:>7} | {:>13} | {:>16} | {:>13}",
-        "k", "M", "inferred", "blinks", "smile latency", "lm vs MP p95/max", "gate ns/frame"
+        "{:>3} {:>3} | {:>9} | {:>7} | {:>13} | {:>16} | {:>10} | {:>13} | {:>13}",
+        "k",
+        "M",
+        "inferred",
+        "blinks",
+        "smile latency",
+        "lm vs MP p95/max",
+        "gate evals",
+        "ns per eval",
+        "ns per frame"
     );
     for k in [4u8, 8, 12] {
         for m in [6usize, 12, 24] {
@@ -160,10 +175,12 @@ fn main() {
             let mut src = vec![0usize; n]; // which inferred frame each output comes from
             let mut inferred = 0;
             let mut gate_ns = 0u128;
+            let mut gate_evals = 0u128;
             for f in 0..n {
                 let infer = if f == 0 || f - last >= m {
                     true
                 } else {
+                    gate_evals += 1;
                     let t0 = std::time::Instant::now();
                     let mut surprise = false;
                     for (ri, r) in regions.iter().enumerate() {
@@ -219,14 +236,15 @@ fn main() {
                 .collect();
             err.sort_by(|x, y| x.partial_cmp(y).unwrap());
             println!(
-                "{k:>3} {m:>3} | {:>4}/{n} {:>3.0}% | {caught:>2}/{:<2}   | {:>13} | {:>7.3} / {:>6.2} | {:>13}",
+                "{k:>3} {m:>3} | {:>4}/{n} {:>3.0}% | {caught:>2}/{:<2}   | {:>13} | {:>7.3} / {:>6.2} | {gate_evals:>10} | {:>13} | {:>13}",
                 inferred,
                 inferred as f64 / n as f64 * 100.0,
                 mp_blinks.len(),
                 format!("{lat:?}"),
                 err[(err.len() - 1) * 95 / 100],
                 err[err.len() - 1],
-                gate_ns / (n - inferred).max(1) as u128
+                gate_ns / gate_evals.max(1),
+                gate_ns / n as u128
             );
         }
     }
