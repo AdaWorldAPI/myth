@@ -339,7 +339,7 @@ impl BrowserCamera {
         if self.stopped || self.video.ready_state() < HAVE_CURRENT_DATA {
             return Ok(None);
         }
-        let presented = self.video.get_video_playback_quality().totalVideoFrames();
+        let presented = self.video.get_video_playback_quality().total_video_frames();
         let media_time = self.video.current_time();
         let advance = match self.last_frame {
             None => 1,
