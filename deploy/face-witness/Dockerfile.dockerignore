@@ -1,0 +1,17 @@
+target
+**/target
+.git
+crates/myth_face_overlay/web/pkg
+# Local face data, models and secrets never enter the build context. The image
+# fetches its models itself (pinned by SHA-256); the wasm build needs none of
+# these. Tracked fixtures the build embeds (assets/, *.dds, *.png, shaders)
+# stay in.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.ppm
+**/*.y4m
+**/*.task
+**/*.tflite
+**/*.npy
