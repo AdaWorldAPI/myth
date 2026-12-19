@@ -844,7 +844,7 @@ mod web {
         Ok(Uint8Array::new(&buffer).to_vec())
     }
 
-    async fn models_from_url(shared: &SharedRef, worker: web_sys::Worker, base: String) {
+    async fn models_from_url(shared: SharedRef, worker: web_sys::Worker, base: String) {
         update(&shared, |s| s.models_line = format!("fetching from {base}"));
         let c = config();
         let mut files = Vec::new();
@@ -866,7 +866,7 @@ mod web {
     }
 
     async fn models_from_files(
-        shared: &SharedRef,
+        shared: SharedRef,
         worker: web_sys::Worker,
         list: web_sys::FileList,
     ) {
@@ -922,7 +922,6 @@ mod web {
         let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(
             move |event: web_sys::MessageEvent| {
                 let data = event.data();
-                let kind = get(&data, "type").as_string().unwrap_or_default();
                 let id = get(&data, "id").as_f64().map_or(0, |v| v as u32);
                 match get(&data, "type").as_string().as_deref() {
                     Some("ready") => {
