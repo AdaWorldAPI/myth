@@ -92,24 +92,45 @@ def pow2_guard(p0, p1, lim, mode):
     divisor or one the shift rounded to zero. A caller must not read a table for a
     refused element."""
     p0, p1 = np.broadcast_arrays(np.asarray(p0, np.int64), np.asarray(p1, np.int64))
-    m0, m1 = np.abs(p0), np.abs(p1)
+    if lim <= 0:
+        raise ValueError("guard limit must be positive")
+
+    # -(p + 1) + 1 would also avoid signed overflow, but p + 1 itself overflows
+    # at INT64_MAX under np.where's eager evaluation. Bitwise-not is total:
+    # for negative p, ~p = |p| - 1, including INT64_MIN.
+    def magnitude(p):
+        return np.where(
+            p >= 0,
+            p.astype(np.uint64),
+            (~p).astype(np.uint64) + np.uint64(1),
+        )
+
+    m0, m1 = magnitude(p0), magnitude(p1)
     peak = np.maximum(m0, m1)
     k = np.zeros(peak.shape, np.int64)
-    for kk in range(0, 51):  # lim * 2^kk stays far inside int64 for lim <= 255 * 2^12
-        k += peak > (np.int64(lim) << kk)
+    threshold = np.uint64(lim)
+    while True:
+        over = peak > threshold
+        if not over.any():
+            break
+        k += over
+        threshold <<= 1
 
     def rnd(mag):
-        q = mag >> k
-        r = mag & ((np.int64(1) << k) - 1)
-        half = np.where(k > 0, np.int64(1) << np.maximum(k - 1, 0), 0)
+        shift = k.astype(np.uint64)
+        q = mag >> shift
+        r = mag & ((np.uint64(1) << shift) - 1)
+        half_shift = np.maximum(k, 1).astype(np.uint64) - 1
+        half = np.where(k > 0, np.uint64(1) << half_shift, np.uint64(0))
         if mode == "even":
-            up = (k > 0) & ((r > half) | ((r == half) & (q & 1 == 1)))
+            up = (k > 0) & ((r > half) | ((r == half) & ((q & 1) == 1)))
         else:
             up = (k > 0) & (r >= half)
         return q + up
 
-    q0 = np.where(p0 < 0, -rnd(m0), rnd(m0))
-    q1 = np.where(p1 < 0, -rnd(m1), rnd(m1))
+    r0, r1 = rnd(m0).astype(np.int64), rnd(m1).astype(np.int64)
+    q0 = np.where(p0 < 0, -r0, r0)
+    q1 = np.where(p1 < 0, -r1, r1)
     refused = (p1 == 0) | (q1 == 0)
     return q0, q1, k, refused
 
@@ -125,6 +146,10 @@ def _guard_selftest():
     assert g(-1020, -2, "away") == (-255, -1, 2, False) and g(300, -300, "away") == (150, -150, 1, False)
     assert g(255, -255, "even") == (255, -255, 0, False) and g(0, 7, "even") == (0, 7, 0, False)
     assert g(256, 1, "even") == (128, 0, 1, True) and g(256, 1, "away") == (128, 1, 1, False)
+    assert g(2**63 - 1, 1, "even") == (128, 0, 56, True)
+    assert g(-(2**63), 1, "away") == (-128, 0, 56, True)
+    assert g(1, -(2**63), "even") == (0, -128, 56, False)
+    assert g(-(2**63), -(2**63), "away") == (-128, -128, 56, False)
 
 
 if os.environ.get("P3_POW2_DIV") == "1":
