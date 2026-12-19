@@ -1,0 +1,15 @@
+The three .tflite files in this directory are extracted, unmodified, from
+MediaPipe's face_landmarker.task (float16/1):
+
+  https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+  SHA-256 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
+
+They are Google's models, distributed under the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). Myth does not modify them.
+
+  face_detector.tflite             b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f
+  face_landmarks_detector.tflite   c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5
+  face_blendshapes.tflite          4f36dded049db18d76048567439b2a7f58f1daabc00d78bfe8f3ad396a2d2082
+
+The bundle's geometry metadata (geometry_pipeline_metadata_landmarks.binarypb)
+is not served here.
