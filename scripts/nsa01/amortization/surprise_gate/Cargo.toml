@@ -1,0 +1,12 @@
+[package]
+name = "surprise_gate"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone research tool (EXO-631), not a workspace member.
+[workspace]
+
+[dependencies]
+# ndarray #467 head (hpc::rolling_floor).
+ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", rev = "388a62aacf3d912f260d953d32512da3dcc84b56", default-features = false, features = ["std"] }

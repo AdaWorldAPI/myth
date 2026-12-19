@@ -1,0 +1,12 @@
+[package]
+name = "sparse_delta"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone research tool (EXO-631), not a workspace member.
+[workspace]
+
+[dependencies]
+myth_face_landmarker = { path = "../../../../crates/myth_face_landmarker", features = ["lance-graph"] }
+lance-graph-tflite = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690" }

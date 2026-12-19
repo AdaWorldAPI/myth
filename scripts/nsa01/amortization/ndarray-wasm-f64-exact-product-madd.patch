@@ -1,0 +1,19 @@
+diff --git a/src/simd_wasm.rs b/src/simd_wasm.rs
+index ec5a565a..74958165 100644
+--- a/src/simd_wasm.rs
++++ b/src/simd_wasm.rs
+@@ -635,6 +635,14 @@ pub mod wasm32_simd {
+         pub fn mul_add(self, b: Self, c: Self) -> Self {
+             #[inline(always)]
+             fn madd(a: v128, b: v128, c: v128) -> v128 {
++                // MEASUREMENT INSTRUMENT ONLY (EXO-631 1cd8d12f), not a proposed facade change: native
++                // f64x2 multiply then add. Equals the fused result exactly when a*b is exact in f64
++                // (binary16 x f32 = 35 bits, f32 x f32 = 48 bits), which is lance-graph's improved-lane
++                // contract. The real change belongs lane-locally in lance-graph-onnx `nn`, like #467's
++                // `conv_mul_add`.
++                #[allow(clippy::needless_return)]
++                return f64x2_add(f64x2_mul(a, b), c);
++                #[allow(unreachable_code)]
+                 let in_range = |x: v128, lo: f64, hi: f64| {
+                     let m = f64x2_abs(x);
+                     v128_and(f64x2_ge(m, f64x2_splat(lo)), f64x2_le(m, f64x2_splat(hi)))

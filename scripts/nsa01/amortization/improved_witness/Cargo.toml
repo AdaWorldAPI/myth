@@ -1,0 +1,14 @@
+[package]
+name = "improved_witness"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone research tool (EXO-631), not a workspace member.
+[workspace]
+
+[dependencies]
+myth_face_landmarker = { path = "../../../../crates/myth_face_landmarker", features = ["lance-graph"] }
+lance-graph-tflite = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690" }
+# ndarray #467 head (conv_nhwc, simd::add_f32_inplace).
+nd467 = { package = "ndarray", git = "https://github.com/AdaWorldAPI/ndarray", rev = "388a62aacf3d912f260d953d32512da3dcc84b56", default-features = false, features = ["std", "linalg"] }
