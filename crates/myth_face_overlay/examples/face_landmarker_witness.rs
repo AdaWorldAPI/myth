@@ -61,6 +61,18 @@
 //! and presentation (decode, overlay and upload, then render until the next
 //! frame starts). A track older than 2 000 000 000 ns is dropped, so a stall
 //! such as a hidden tab re-detects instead of reusing a stale face.
+//!
+//! ## POC counters
+//!
+//! The page polls the camera even while inference is busy, so skipped source
+//! frames are counted instead of disappearing silently. It separately counts
+//! offered worker requests, received results and result presentations; fresh
+//! results, result presentations and display callbacks have independent rates.
+//! Every result logs its source timestamp and the blink/smile/jaw channels used
+//! by the temporal witness. Those values stay in the local browser console.
+//! `window.__mythFaceWitnessMetrics` exposes the counters to a local harness.
+//! The optional Chromium `performance.memory.usedJSHeapSize` reading is labelled
+//! as a sampled JS-heap value, never as total process, WASM or GPU memory.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -318,6 +330,17 @@ mod web {
             })
     }
 
+    /// Chromium's non-standard JS-heap reading. This deliberately does not
+    /// claim to include the worker, WASM linear memory, textures or the process.
+    fn used_js_heap_bytes() -> Option<u64> {
+        let performance = web_sys::window()?.performance()?;
+        let memory = get(performance.as_ref(), "memory");
+        get(&memory, "usedJSHeapSize")
+            .as_f64()
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .map(|v| v as u64)
+    }
+
     fn js_message(e: &JsValue) -> String {
         Reflect::get(e, &JsValue::from_str("message"))
             .ok()
@@ -543,12 +566,16 @@ mod web {
         /// Texture and overlay updated (decode, build, upload done).
         shown_ns: u64,
         timings: myth_face_landmarker::FrameTimings,
+        log_this: bool,
     }
 
     impl Latency {
         /// Log the breakdown once the frame has been presented (the next
         /// frame of the render loop has started).
         fn report(&self, presented_ns: u64) {
+            if !self.log_this {
+                return;
+            }
             let d = |a: u64, b: u64| b.saturating_sub(a);
             let round_trip = d(self.sent_ns, self.received_ns);
             log::info!(
@@ -562,6 +589,135 @@ mod web {
                 d(self.received_ns, presented_ns),
                 d(self.received_ns, self.shown_ns),
                 d(self.shown_ns, presented_ns),
+            );
+        }
+    }
+
+    /// Consumer-side POC accounting. Every timestamp is read on the page clock.
+    #[derive(Default)]
+    struct PocMetrics {
+        captured: u64,
+        offered: u64,
+        received: u64,
+        presented: u64,
+        skipped_busy: u64,
+        worker_errors: u64,
+        display_callbacks: u64,
+        first_received_ns: Option<u64>,
+        last_received_ns: u64,
+        first_presented_ns: Option<u64>,
+        last_presented_ns: u64,
+        first_display_ns: Option<u64>,
+        last_display_ns: u64,
+        sampled_js_heap_peak_bytes: Option<u64>,
+    }
+
+    impl PocMetrics {
+        fn display_callback(&mut self, now_ns: u64) {
+            self.display_callbacks += 1;
+            self.first_display_ns.get_or_insert(now_ns);
+            self.last_display_ns = now_ns;
+        }
+
+        fn result_received(&mut self, now_ns: u64) {
+            self.received += 1;
+            self.first_received_ns.get_or_insert(now_ns);
+            self.last_received_ns = now_ns;
+        }
+
+        fn result_presented(&mut self, now_ns: u64) {
+            self.presented += 1;
+            self.first_presented_ns.get_or_insert(now_ns);
+            self.last_presented_ns = now_ns;
+            if let Some(bytes) = used_js_heap_bytes() {
+                self.sampled_js_heap_peak_bytes = Some(
+                    self.sampled_js_heap_peak_bytes
+                        .map_or(bytes, |peak| peak.max(bytes)),
+                );
+            }
+        }
+
+        fn rate(count: u64, first: Option<u64>, last: u64) -> f64 {
+            match first {
+                Some(first) if count > 1 && last > first => {
+                    (count - 1) as f64 * 1_000_000_000.0 / (last - first) as f64
+                }
+                _ => 0.0,
+            }
+        }
+
+        fn fresh_result_fps(&self) -> f64 {
+            Self::rate(self.received, self.first_received_ns, self.last_received_ns)
+        }
+
+        fn result_presentation_fps(&self) -> f64 {
+            Self::rate(
+                self.presented,
+                self.first_presented_ns,
+                self.last_presented_ns,
+            )
+        }
+
+        fn display_fps(&self) -> f64 {
+            Self::rate(
+                self.display_callbacks,
+                self.first_display_ns,
+                self.last_display_ns,
+            )
+        }
+
+        fn report(&self) {
+            log::info!(
+                "WITNESS summary captured={} offered={} received={} presented={} skipped_busy={} worker_errors={} fresh_result_fps={:.3} result_presentation_fps={:.3} display_fps={:.3} sampled_js_heap_peak_bytes={}",
+                self.captured,
+                self.offered,
+                self.received,
+                self.presented,
+                self.skipped_busy,
+                self.worker_errors,
+                self.fresh_result_fps(),
+                self.result_presentation_fps(),
+                self.display_fps(),
+                self.sampled_js_heap_peak_bytes
+                    .map_or("unavailable".into(), |v| v.to_string()),
+            );
+        }
+
+        /// A local automation seam; no result pixels, model bytes or network I/O.
+        fn publish(&self) {
+            let Some(window) = web_sys::window() else {
+                return;
+            };
+            let m = Object::new();
+            for (name, value) in [
+                ("captured", self.captured),
+                ("offered", self.offered),
+                ("received", self.received),
+                ("presented", self.presented),
+                ("skipped_busy", self.skipped_busy),
+                ("worker_errors", self.worker_errors),
+                ("display_callbacks", self.display_callbacks),
+            ] {
+                set(&m, name, &JsValue::from_f64(value as f64));
+            }
+            for (name, value) in [
+                ("fresh_result_fps", self.fresh_result_fps()),
+                ("result_presentation_fps", self.result_presentation_fps()),
+                ("display_fps", self.display_fps()),
+            ] {
+                set(&m, name, &JsValue::from_f64(value));
+            }
+            set(
+                &m,
+                "sampled_js_heap_peak_bytes",
+                &self
+                    .sampled_js_heap_peak_bytes
+                    .map_or(JsValue::NULL, |v| JsValue::from_f64(v as f64)),
+            );
+            let _ = Reflect::set(
+                window.as_ref(),
+                &JsValue::from_str("__mythFaceWitnessMetrics"),
+                &m,
             );
         }
     }
@@ -688,7 +844,7 @@ mod web {
         Ok(Uint8Array::new(&buffer).to_vec())
     }
 
-    async fn models_from_url(shared: SharedRef, worker: web_sys::Worker, base: String) {
+    async fn models_from_url(shared: &SharedRef, worker: web_sys::Worker, base: String) {
         update(&shared, |s| s.models_line = format!("fetching from {base}"));
         let c = config();
         let mut files = Vec::new();
@@ -710,7 +866,7 @@ mod web {
     }
 
     async fn models_from_files(
-        shared: SharedRef,
+        shared: &SharedRef,
         worker: web_sys::Worker,
         list: web_sys::FileList,
     ) {
@@ -766,6 +922,7 @@ mod web {
         let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(
             move |event: web_sys::MessageEvent| {
                 let data = event.data();
+                let kind = get(&data, "type").as_string().unwrap_or_default();
                 let id = get(&data, "id").as_f64().map_or(0, |v| v as u32);
                 match get(&data, "type").as_string().as_deref() {
                     Some("ready") => {
@@ -840,6 +997,7 @@ mod web {
         presenting: Option<Latency>,
         next_id: u32,
         frames: u64,
+        metrics: PocMetrics,
         running: bool,
     }
 
@@ -867,11 +1025,9 @@ mod web {
     }
 
     impl WebWitness {
-        /// Send the newest camera frame when the worker is idle: one frame
-        /// in flight, frames arriving meanwhile are skipped, so the worker
-        /// always gets the freshest frame (LIVE_STREAM-style flow control).
-        fn send_frame(&mut self, camera: &mut BrowserCamera) {
-            let Some(worker) = &self.worker else { return };
+        /// Poll on every display callback. A source frame observed while the
+        /// one-request worker path is busy is explicitly counted as skipped.
+        fn poll_camera(&mut self, camera: &mut BrowserCamera) {
             let frame = match camera.capture() {
                 Ok(Some(frame)) => frame,
                 Ok(None) => return,
@@ -883,6 +1039,16 @@ mod web {
             let Some(timestamp) = frame.timestamp else {
                 return;
             };
+            let advance = camera.last_capture_advance();
+            self.metrics.captured += advance;
+            if self.in_flight.is_some() {
+                self.metrics.skipped_busy += advance;
+                return;
+            }
+            // The readback holds only the newest image. Earlier presentations
+            // in this delta were already coalesced before the worker offer.
+            self.metrics.skipped_busy += advance - 1;
+            let Some(worker) = &self.worker else { return };
             let (width, height) = camera.size();
             let rgba = camera.display_rgba().to_vec();
             self.next_id = self.next_id.wrapping_add(1);
@@ -907,6 +1073,7 @@ mod web {
                 log::error!("worker: {}", js_message(&e));
                 return;
             }
+            self.metrics.offered += 1;
             self.in_flight = Some(InFlight {
                 id: self.next_id,
                 rgba,
@@ -943,6 +1110,27 @@ mod web {
                     result.timings
                 );
             }
+            // Local temporal-witness record. No face pixels or scores leave
+            // this browser; stable source time makes onset/return analysis
+            // possible without mixing the worker's clock into the page's.
+            let score = |name: &str| {
+                result
+                    .faces
+                    .first()
+                    .and_then(|face| face.blendshapes.as_ref())
+                    .and_then(|b| b.get(name))
+            };
+            log::info!(
+                "WITNESS observation source_ns={} faces={} detector_ran={} eye_blink_left={:?} eye_blink_right={:?} mouth_smile_left={:?} mouth_smile_right={:?} jaw_open={:?}",
+                frame.observed_ns,
+                result.faces.len(),
+                result.detector_ran,
+                score("eyeBlinkLeft"),
+                score("eyeBlinkRight"),
+                score("mouthSmileLeft"),
+                score("mouthSmileRight"),
+                score("jawOpen"),
+            );
             let (width, height) = (frame.width, frame.height);
             match self.display.as_mut() {
                 None => {
@@ -974,16 +1162,15 @@ mod web {
                 let texture = self.display.as_ref().map(FrameDisplay::texture);
                 self.overlay = Some(OverlayScene::spawn(scene, &engine.assets, &built, texture));
             }
-            if log_this {
-                self.presenting = Some(Latency {
-                    frame: self.frames,
-                    observed_ns: frame.observed_ns,
-                    sent_ns: frame.sent_ns,
-                    received_ns,
-                    shown_ns: page_now_ns(),
-                    timings: result.timings,
-                });
-            }
+            self.presenting = Some(Latency {
+                frame: self.frames,
+                observed_ns: frame.observed_ns,
+                sent_ns: frame.sent_ns,
+                received_ns,
+                shown_ns: page_now_ns(),
+                timings: result.timings,
+                log_this,
+            });
             self.last = Some(result);
         }
     }
@@ -1032,14 +1219,24 @@ mod web {
                 presenting: None,
                 next_id: 0,
                 frames: 0,
+                metrics: PocMetrics::default(),
                 running: false,
             }
         }
 
         fn update(&mut self, engine: &mut Engine, window: &dyn Window, _frame: &FrameState) {
+            let now_ns = page_now_ns();
+            if self.running {
+                self.metrics.display_callback(now_ns);
+            }
             // The previous update's overlay has been rendered by now.
             if let Some(latency) = self.presenting.take() {
-                latency.report(page_now_ns());
+                latency.report(now_ns);
+                self.metrics.result_presented(now_ns);
+                if self.metrics.presented <= 5 || self.metrics.presented.is_multiple_of(30) {
+                    self.metrics.report();
+                }
+                self.metrics.publish();
             }
             let replies = {
                 let mut s = self.shared.borrow_mut();
@@ -1085,8 +1282,14 @@ mod web {
                     continue;
                 };
                 match outcome {
-                    Ok(result) => self.show(engine, &frame, result, received_ns),
-                    Err(error) => log::error!("landmarker: {error}"),
+                    Ok(result) => {
+                        self.metrics.result_received(received_ns);
+                        self.show(engine, &frame, result, received_ns);
+                    }
+                    Err(error) => {
+                        self.metrics.worker_errors += 1;
+                        log::error!("landmarker: {error}");
+                    }
                 }
             }
 
@@ -1104,9 +1307,8 @@ mod web {
                 self.running = true;
                 hide_setup();
             }
-            if self.in_flight.is_none() {
-                self.send_frame(camera);
-            }
+            self.poll_camera(camera);
+            self.metrics.publish();
         }
     }
 
