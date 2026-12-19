@@ -183,6 +183,9 @@ pub struct BrowserCamera {
     clock: StreamClock,
     /// Presented-frame count and media time of the last frame read.
     last_frame: Option<(u32, f64)>,
+    /// Source presentations coalesced into the last read. Normally one; a
+    /// busy consumer can observe a larger delta through `totalVideoFrames`.
+    last_capture_advance: u64,
     rgba: Vec<u8>,
     frames: u64,
     stopped: bool,
@@ -285,6 +288,7 @@ impl BrowserCamera {
             height,
             clock: StreamClock::new(),
             last_frame: None,
+            last_capture_advance: 0,
             rgba: Vec::new(),
             frames: 0,
             stopped: false,
@@ -301,6 +305,14 @@ impl BrowserCamera {
     #[must_use]
     pub fn frames_read(&self) -> u64 {
         self.frames
+    }
+
+    /// How many source presentations the last successful [`capture`](Self::capture)
+    /// coalesced. Where `totalVideoFrames` is unavailable, media-time progress
+    /// can only establish one, never a larger delta.
+    #[must_use]
+    pub fn last_capture_advance(&self) -> u64 {
+        self.last_capture_advance
     }
 
     /// The RGBA8 rows of the last frame read (empty before the first).
@@ -323,18 +335,21 @@ impl BrowserCamera {
     /// Read the newest frame if the camera presented one since the last
     /// read. `Ok(None)`: nothing new yet (or stopped).
     pub fn capture(&mut self) -> Result<Option<SourceFrame>, CameraError> {
+        self.last_capture_advance = 0;
         if self.stopped || self.video.ready_state() < HAVE_CURRENT_DATA {
             return Ok(None);
         }
-        let presented = self.video.get_video_playback_quality().total_video_frames();
+        let presented = self.video.get_video_playback_quality().totalVideoFrames();
         let media_time = self.video.current_time();
-        let advanced = match self.last_frame {
-            None => true,
-            Some((n, _)) if presented > 0 => presented != n,
-            // Any change of the media clock counts, so compare exactly.
-            Some((_, t)) => media_time.to_bits() != t.to_bits(),
+        let advance = match self.last_frame {
+            None => 1,
+            Some((n, _)) if presented > 0 => u64::from(presented.saturating_sub(n)),
+            // Any change of the media clock counts, so compare exactly. This
+            // fallback cannot reveal how many presentations were coalesced.
+            Some((_, t)) if media_time.to_bits() != t.to_bits() => 1,
+            Some(_) => 0,
         };
-        if !advanced {
+        if advance == 0 {
             return Ok(None);
         }
 
@@ -363,6 +378,7 @@ impl BrowserCamera {
         let frame: OwnedRgbFrame = rgba_to_rgb(w as usize, h as usize, &self.rgba)
             .map_err(|e| CameraError::Readback(e.to_string()))?;
         self.last_frame = Some((presented, media_time));
+        self.last_capture_advance = advance;
         self.frames += 1;
         Ok(Some(SourceFrame {
             frame,
