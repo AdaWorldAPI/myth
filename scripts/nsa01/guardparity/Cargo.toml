@@ -1,0 +1,13 @@
+[package]
+name = "guardparity"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "NSA-01 parity: ndarray #466 guard_div_operands_pow2 vs the P3 guard on P3's own DIV operand pairs"
+
+# Standalone: not a member of the Myth workspace.
+[workspace]
+
+[dependencies]
+# ndarray PR #466 head (kimi/nsa01-div-guard); src/hpc/codec9.rs SHA-256 51925dd7...139189
+ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", rev = "693d17aceec9bbee5fdf326dee9f4d437459ccfa", default-features = false, features = ["std"] }
