@@ -248,7 +248,7 @@ def tables(k):
         t["rows"] = np.stack([R(np.where(rep >= 0, rep, rep * a_) / so) for a_ in al]).astype(np.int64)
     elif name in ("RELU", "LOGISTIC", "SQRT", "RSQRT", "NEG"):
         f = {"RELU": lambda z: np.maximum(z, 0), "LOGISTIC": lambda z: 1 / (1 + np.exp(-z)),
-             "SQRT": lambda z: np.sqrt(np.maximum(z, 0)), "RSQRT": lambda z: 1 / np.sqrt(np.maximum(z, 1e-30)),
+             "SQRT": np.sqrt, "RSQRT": lambda z: 1 / np.sqrt(np.maximum(z, 1e-30)),
              "NEG": lambda z: -z}[name]
         t["row"] = R(f(CODES * S[ins[0]]) / so).astype(np.int64)
     elif name == "CONCATENATION":
@@ -297,7 +297,10 @@ def run_op(k, a, cnt):
             return np.transpose(x, [int(i) for i in CV[ins[1]]])
         if name == "PAD":
             p = np.asarray(CV[ins[1]]).astype(int)
-            return np.pad(x, [(int(p[d, 0]), int(p[d, 1])) for d in range(len(p))])
+            sl = []
+            for d in range(x.ndim):
+                sl.append(slice(int(p[d, 0]), int(p[d, 1])))
+            return np.pad(x, sl)
         if name == "STRIDED_SLICE":
             opt = GR.options(o, tfl.StridedSliceOptions)
             b_, e_, s_ = (np.asarray(CV[i]) for i in ins[1:4])
@@ -368,7 +371,7 @@ def run_op(k, a, cnt):
             j0, ty = _split(p1, ins[1], cnt)
             T_ = t["T"].astype(np.float64)
             v = (T_[i0, j0] * (1 - tx) * (1 - ty) + T_[i0 + 1, j0] * tx * (1 - ty)
-                 + T_[i0, j0 + 1] * tx * ty + T_[i0 + 1, j0 + 1] * tx * ty)
+                 + T_[i0, j0 + 1] * (1 - tx) * ty + T_[i0 + 1, j0 + 1] * tx * ty)
             return R(v * F).astype(np.int64)
         return t["T"][idx(np.asarray(p0), ins[0]), idx(np.asarray(p1), ins[1])]
     if name == "PRELU":
