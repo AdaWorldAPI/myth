@@ -1,0 +1,41 @@
+{
+  "import": {
+    "date": "2026-12-21",
+    "source_repo_local": "/mnt/agents/output/nsa01-collaboration",
+    "source_branch": "kimi/nsa-research-2026-12-21",
+    "source_commit": "f17c9a4",
+    "source_repo_preserved": "intact, unmodified, local-only",
+    "destination": "AdaWorldAPI/myth @ kimi/research, based on origin/main f007776"
+  },
+  "exclusions": [
+    {
+      "path": "verifier/v6/runs/v6-012/codecview_mid.png",
+      "reason": "decoded video frame render (face-derived imagery); kept local only",
+      "local_path": "/mnt/agents/output/nsa01-collaboration/verifier/v6/runs/v6-012/codecview_mid.png"
+    },
+    {
+      "path": "verifier/v6/runs/v6-012/codecview_late.png",
+      "reason": "decoded video frame render (face-derived imagery); kept local only",
+      "local_path": "/mnt/agents/output/nsa01-collaboration/verifier/v6/runs/v6-012/codecview_late.png"
+    },
+    {
+      "path": "*.mp4 / *.onnx / *.pkl",
+      "reason": "clips, model binaries, licensed parameters never tracked (gitignored at source); clips live in /mnt/agents/upload (local), YuNet model in /mnt/agents/models (local)"
+    }
+  ],
+  "secret_audit": {
+    "method": "grep -iE token|secret|password|ghp_|authorization|bearer over all tracked .log files",
+    "findings": "no credentials; three prose hits for the word 'authorized' in 2026-12-19 v2-era ledger logs",
+    "conclusion": "logs safe to publish"
+  },
+  "run_id_gap": {
+    "v6-006": "never created; no artifacts or references anywhere in the archive (verified 2026-12-21)",
+    "v6-011": "never created; same verification"
+  },
+  "license_notes": {
+    "tf_flame": "fork d4dab552 mirrors math sources as reference only; no code LICENSE file present; FLAME parameters require MPI sign-up license (flame.is.tue.mpg.de) - synthetic witnesses only, class F",
+    "yunet": "MIT per-model LICENSE (c) 2020 Shiqi Yu; artifact pinned by sha256, not committed",
+    "bgz17_codec9_turbovec9": "never reinterpret codewords across contracts (2026-10-29 board discipline)"
+  },
+  "verification": "remote recovery verified by fresh checkout (see README reproduction section)"
+}
