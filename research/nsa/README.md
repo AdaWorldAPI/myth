@@ -79,6 +79,7 @@ Myth CC runs (`verifier/cc/`, same 8 clips by hash):
 | cc-006 | decoder source harvest, pinned | corrects v6-012: `source` = L0/L1, H.264 per-MB QP is exported |
 | cc-007 | one motion code per object, real motion | 5/8 KILL, 0 PASS; useful as predictor + residual |
 | cc-008 | five expression / face-loss clips | MV gate misses one-sided expression like a stride does (15/25 vs 16/25) |
+| cc-009 | expression trigger + curve | codec global + LK local beats a stride on events; curve cuts expression p95 error 20–24 % |
 
 **Clip labels** (cc, verified visually): v6-014 content labels fit only
 the blink and rotation clips; the other six are rotated by one file, and

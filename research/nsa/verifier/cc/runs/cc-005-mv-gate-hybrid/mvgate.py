@@ -18,8 +18,9 @@ import av
 import numpy as np
 
 clip, dump = sys.argv[1:3]
-W, H = 1280, 704
-UW, UH = W // 4, H // 4
+with av.open(clip) as _c:
+    W, H = _c.streams.video[0].width, _c.streams.video[0].height
+UW, UH = W // 4, (H + 3) // 4
 myth = np.fromfile(f"{dump}/landmarks_myth.f32", dtype="<f4").reshape(-1, 478, 2).astype(np.float64)
 mp = np.fromfile(f"{dump}/landmarks_mediapipe.f32", dtype="<f4").reshape(-1, 478, 2).astype(np.float64)
 nd_my = np.fromfile(f"{dump}/needles_myth.u8", dtype=np.uint8).reshape(-1, 52)
@@ -278,12 +279,13 @@ def run_hybrid(k=2.0):
     return inferred, float(np.quantile(e, .95)), float(e.max()), caught, lk_calls, lk_refused
 
 
-print(f"== {clip.split('/')[-1][:8]} | {len(events)} MediaPipe blink events")
-n, p95, mx, cb, calls, ref_ = run_hybrid(2.0)
-print(f"   HYBRID (MV default + per-landmark LK fallback, RMAX {RMAX}) | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | one-sided {EXPR[-1]} | p95 {p95:6.2f} max {mx:7.2f} px | LK patches {calls / N:.1f}/frame, refused {ref_ / max(calls, 1) * 100:.1f}%")
-for R in (2, 3, 4, 6, 8):
-    n, p95, mx, cb = run("stride", R=R)
-    print(f"   stride R={R} + mv-median transport | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | one-sided {EXPR[-1]} | p95 {p95:6.2f} max {mx:7.2f} px")
-for k in (2.0, 3.0):
-    n, p95, mx, cb = run("gate", k=k)
-    print(f"   MV gate k={k:.0f} (RMAX {RMAX}, miss+disp floors) | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | one-sided {EXPR[-1]} | p95 {p95:6.2f} max {mx:7.2f} px")
+if __name__ == "__main__":
+    print(f"== {clip.split('/')[-1][:8]} | {len(events)} MediaPipe blink events")
+    n, p95, mx, cb, calls, ref_ = run_hybrid(2.0)
+    print(f"   HYBRID (MV default + per-landmark LK fallback, RMAX {RMAX}) | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | one-sided {EXPR[-1]} | p95 {p95:6.2f} max {mx:7.2f} px | LK patches {calls / N:.1f}/frame, refused {ref_ / max(calls, 1) * 100:.1f}%")
+    for R in (2, 3, 4, 6, 8):
+        n, p95, mx, cb = run("stride", R=R)
+        print(f"   stride R={R} + mv-median transport | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | one-sided {EXPR[-1]} | p95 {p95:6.2f} max {mx:7.2f} px")
+    for k in (2.0, 3.0):
+        n, p95, mx, cb = run("gate", k=k)
+        print(f"   MV gate k={k:.0f} (RMAX {RMAX}, miss+disp floors) | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | one-sided {EXPR[-1]} | p95 {p95:6.2f} max {mx:7.2f} px")

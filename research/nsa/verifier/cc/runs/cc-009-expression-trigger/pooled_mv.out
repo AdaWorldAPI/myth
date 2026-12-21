@@ -1,0 +1,172 @@
+== DEV (52-55)
+policy             th/R rate  blinks one-sided  p95px  expr-p95 expr-mean
+stride                2 50.2%  8/10   23/25     3.25  0.149   0.0377
+stride                3 33.6%  7/10   19/25     4.96  0.251   0.0615
+stride                4 25.3%  6/10   16/25     7.03  0.373   0.0866
+stride                5 20.3%  4/10   16/25     7.46  0.468   0.1057
+stride                6 17.0%  4/10   15/25     8.38  0.486   0.1230
+stride                8 12.9%  2/10   13/25    10.22  0.546   0.1610
+none+gate             - 24.0%  7/10   15/25     7.30  0.393   0.1031
+one               0.005 40.2% 10/10   21/25     4.51  0.232   0.0608
+one              0.0075 30.2% 10/10   21/25     5.85  0.341   0.0861
+one                0.01 24.8%  9/10   19/25     6.97  0.375   0.1009
+one               0.015 19.0%  7/10   18/25     7.92  0.441   0.1144
+one                0.02 16.0%  7/10   15/25     8.54  0.442   0.1325
+one                0.03 14.0%  6/10   15/25     9.23  0.496   0.1411
+one                0.04 13.5%  4/10   13/25     9.58  0.500   0.1447
+one                0.06 12.9%  4/10   12/25    10.16  0.587   0.1653
+one                0.08 12.9%  2/10   13/25    10.22  0.546   0.1610
+one                0.12 12.9%  2/10   13/25    10.22  0.546   0.1610
+both              0.005 47.4% 10/10   22/25     3.81  0.181   0.0451
+both             0.0075 35.7% 10/10   21/25     5.08  0.239   0.0634
+both               0.01 28.3%  9/10   22/25     6.00  0.334   0.0832
+both              0.015 21.2%  8/10   20/25     7.39  0.415   0.1052
+both               0.02 17.3%  8/10   20/25     8.27  0.435   0.1213
+both               0.03 14.2%  7/10   13/25     9.01  0.486   0.1431
+both               0.04 13.6%  5/10   15/25     9.86  0.479   0.1465
+both               0.06 12.9%  5/10   12/25     9.99  0.587   0.1635
+both               0.08 12.9%  2/10   13/25    10.22  0.546   0.1610
+both               0.12 12.9%  2/10   13/25    10.22  0.546   0.1610
+both+gate         0.005 51.5% 10/10   22/25     3.37  0.149   0.0360
+both+gate        0.0075 41.8% 10/10   21/25     4.28  0.180   0.0476
+both+gate          0.01 35.3% 10/10   20/25     5.11  0.237   0.0626
+both+gate         0.015 30.0%  9/10   19/25     5.92  0.270   0.0745
+both+gate          0.02 27.2%  9/10   19/25     6.43  0.344   0.0852
+both+gate          0.03 24.4%  7/10   16/25     7.12  0.386   0.1009
+both+gate          0.04 24.2%  7/10   16/25     7.25  0.388   0.1012
+both+gate          0.06 24.0%  7/10   15/25     7.28  0.393   0.1029
+both+gate          0.08 24.0%  7/10   15/25     7.30  0.393   0.1031
+both+gate          0.12 24.0%  7/10   15/25     7.30  0.393   0.1031
+theta by rate: one 0.01
+theta by rate: both 0.01
+theta by rate: both+gate 0.03
+== HELD-OUT (56,58,59,60,61,64)
+policy             th/R rate  blinks one-sided  p95px  expr-p95 expr-mean
+stride                2 50.2% 13/13   37/41     2.86  0.119   0.0302
+stride                3 33.6% 10/13   29/41     4.31  0.203   0.0517
+stride                4 25.3% 11/13   33/41     6.22  0.299   0.0749
+stride                5 20.3%  8/13   26/41     6.57  0.337   0.0912
+stride                6 17.0%  8/13   24/41     7.48  0.360   0.1061
+stride                8 12.9%  9/13   24/41     9.12  0.465   0.1375
+none+gate             - 20.7% 10/13   30/41     7.56  0.362   0.1040
+one               0.005 47.7% 12/13   33/41     3.29  0.180   0.0411
+one              0.0075 35.1%  9/13   30/41     4.38  0.236   0.0587
+one                0.01 27.4%  9/13   28/41     5.21  0.306   0.0784
+one               0.015 20.2% 12/13   29/41     6.44  0.357   0.1001
+one                0.02 16.8% 11/13   22/41     7.65  0.391   0.1140
+one                0.03 14.0%  5/13   24/41     8.60  0.415   0.1251
+one                0.04 13.4%  6/13   22/41     8.64  0.417   0.1282
+one                0.06 12.9%  8/13   21/41     9.01  0.461   0.1328
+one                0.08 12.9%  9/13   22/41     8.99  0.451   0.1355
+one                0.12 12.9%  9/13   24/41     9.12  0.465   0.1375
+both              0.005 54.2% 12/13   35/41     2.84  0.137   0.0310
+both             0.0075 40.8% 12/13   33/41     3.79  0.180   0.0461
+both               0.01 32.1% 11/13   31/41     4.61  0.237   0.0623
+both              0.015 22.9% 10/13   30/41     5.70  0.330   0.0876
+both               0.02 18.6% 11/13   24/41     6.73  0.346   0.1006
+both               0.03 14.8%  5/13   23/41     8.15  0.416   0.1198
+both               0.04 13.4%  5/13   23/41     8.77  0.408   0.1270
+both               0.06 12.9%  8/13   21/41     9.01  0.461   0.1328
+both               0.08 12.9%  9/13   22/41     8.99  0.451   0.1355
+both               0.12 12.9%  9/13   24/41     9.12  0.465   0.1375
+both+gate         0.005 56.4% 12/13   36/41     2.68  0.104   0.0284
+both+gate        0.0075 44.3% 12/13   35/41     3.60  0.160   0.0409
+both+gate          0.01 37.2% 11/13   34/41     4.26  0.199   0.0528
+both+gate         0.015 29.2% 13/13   31/41     5.36  0.251   0.0704
+both+gate          0.02 25.4% 11/13   28/41     5.95  0.293   0.0792
+both+gate          0.03 22.3% 10/13   31/41     6.80  0.335   0.0943
+both+gate          0.04 21.3% 10/13   29/41     7.14  0.340   0.0982
+both+gate          0.06 20.9% 10/13   30/41     7.40  0.354   0.1023
+both+gate          0.08 20.7% 10/13   29/41     7.52  0.365   0.1049
+both+gate          0.12 20.7% 10/13   30/41     7.56  0.362   0.1040
+theta by rate: one 0.01
+theta by rate: both 0.015
+theta by rate: both+gate 0.02
+== DEV
+stride-all      2  50.2%  blinks  90.0%  one-sided  90.0%  expr-p95 0.151  mean 0.0368
+stride-all      3  33.6%  blinks  80.0%  one-sided  77.3%  expr-p95 0.259  mean 0.0623
+stride-all      4  25.3%  blinks  65.0%  one-sided  69.0%  expr-p95 0.359  mean 0.0851
+stride-all      5  20.3%  blinks  54.0%  one-sided  64.0%  expr-p95 0.440  mean 0.1055
+stride-all      6  17.0%  blinks  46.7%  one-sided  58.7%  expr-p95 0.493  mean 0.1240
+stride-all      7  14.6%  blinks  41.4%  one-sided  53.7%  expr-p95 0.535  mean 0.1410
+stride-all      8  12.9%  blinks  37.5%  one-sided  51.0%  expr-p95 0.572  mean 0.1569
+lm           0.01  32.2%  blinks 100.0%  one-sided  84.0%  expr-p95 0.137  mean 0.0469
+lm          0.015  24.7%  blinks 100.0%  one-sided  76.0%  expr-p95 0.206  mean 0.0686
+lm           0.02  20.5%  blinks  90.0%  one-sided  80.0%  expr-p95 0.260  mean 0.0834
+lm          0.025  17.8%  blinks  90.0%  one-sided  64.0%  expr-p95 0.283  mean 0.0980
+lm           0.03  16.5%  blinks 100.0%  one-sided  76.0%  expr-p95 0.335  mean 0.1081
+lm           0.04  14.9%  blinks  90.0%  one-sided  68.0%  expr-p95 0.381  mean 0.1218
+lm           0.05  13.7%  blinks  80.0%  one-sided  60.0%  expr-p95 0.424  mean 0.1351
+lm           0.07  13.3%  blinks  80.0%  one-sided  60.0%  expr-p95 0.509  mean 0.1495
+expr         0.05  50.8%  blinks 100.0%  one-sided  88.0%  expr-p95 0.047  mean 0.0201
+expr          0.1  33.5%  blinks 100.0%  one-sided  76.0%  expr-p95 0.087  mean 0.0384
+expr         0.15  25.7%  blinks 100.0%  one-sided  72.0%  expr-p95 0.138  mean 0.0559
+expr          0.2  21.0%  blinks 100.0%  one-sided  72.0%  expr-p95 0.177  mean 0.0730
+expr         0.25  19.2%  blinks 100.0%  one-sided  72.0%  expr-p95 0.211  mean 0.0814
+expr          0.3  17.1%  blinks 100.0%  one-sided  72.0%  expr-p95 0.256  mean 0.0957
+expr          0.4  15.1%  blinks  90.0%  one-sided  80.0%  expr-p95 0.344  mean 0.1141
+expr          0.5  14.3%  blinks  90.0%  one-sided  80.0%  expr-p95 0.396  mean 0.1287
+norm          0.2  72.2%  blinks 100.0%  one-sided  92.0%  expr-p95 0.074  mean 0.0211
+norm          0.3  57.6%  blinks 100.0%  one-sided  92.0%  expr-p95 0.120  mean 0.0310
+norm          0.4  46.5%  blinks 100.0%  one-sided  88.0%  expr-p95 0.192  mean 0.0479
+norm          0.5  38.3%  blinks 100.0%  one-sided  88.0%  expr-p95 0.236  mean 0.0623
+norm          0.6  32.9%  blinks 100.0%  one-sided  84.0%  expr-p95 0.307  mean 0.0766
+norm          0.8  24.3%  blinks  90.0%  one-sided  80.0%  expr-p95 0.399  mean 0.1008
+norm          1.0  19.0%  blinks  70.0%  one-sided  60.0%  expr-p95 0.480  mean 0.1246
+norm          1.3  16.0%  blinks  40.0%  one-sided  60.0%  expr-p95 0.464  mean 0.1303
+norm          1.7  14.2%  blinks  50.0%  one-sided  44.0%  expr-p95 0.520  mean 0.1467
+norm          2.2  13.4%  blinks  40.0%  one-sided  48.0%  expr-p95 0.551  mean 0.1540
+norm+gate     0.2  74.3%  blinks 100.0%  one-sided  92.0%  expr-p95 0.063  mean 0.0182
+norm+gate     0.3  60.3%  blinks 100.0%  one-sided  92.0%  expr-p95 0.104  mean 0.0271
+norm+gate     0.4  50.3%  blinks 100.0%  one-sided  88.0%  expr-p95 0.156  mean 0.0377
+norm+gate     0.5  44.6%  blinks 100.0%  one-sided  84.0%  expr-p95 0.176  mean 0.0464
+norm+gate     0.6  39.8%  blinks 100.0%  one-sided  84.0%  expr-p95 0.205  mean 0.0539
+norm+gate     0.8  33.0%  blinks 100.0%  one-sided  76.0%  expr-p95 0.247  mean 0.0688
+norm+gate     1.0  29.9%  blinks  90.0%  one-sided  76.0%  expr-p95 0.286  mean 0.0795
+norm+gate     1.3  26.9%  blinks  80.0%  one-sided  68.0%  expr-p95 0.351  mean 0.0909
+norm+gate     1.7  24.7%  blinks  80.0%  one-sided  60.0%  expr-p95 0.391  mean 0.1020
+norm+gate     2.2  24.2%  blinks  70.0%  one-sided  60.0%  expr-p95 0.381  mean 0.1015
+== HELD-OUT
+stride-all      2  50.2%  blinks  92.3%  one-sided  85.4%  expr-p95 0.112  mean 0.0298
+stride-all      3  33.6%  blinks  87.2%  one-sided  77.2%  expr-p95 0.197  mean 0.0518
+stride-all      4  25.3%  blinks  78.8%  one-sided  69.5%  expr-p95 0.273  mean 0.0716
+stride-all      5  20.3%  blinks  69.2%  one-sided  63.9%  expr-p95 0.330  mean 0.0896
+stride-all      6  17.0%  blinks  62.8%  one-sided  60.6%  expr-p95 0.379  mean 0.1059
+stride-all      7  14.6%  blinks  58.2%  one-sided  56.8%  expr-p95 0.421  mean 0.1208
+stride-all      8  12.9%  blinks  54.8%  one-sided  53.7%  expr-p95 0.458  mean 0.1346
+lm           0.01  31.7%  blinks  92.3%  one-sided  85.4%  expr-p95 0.129  mean 0.0457
+lm          0.015  22.8%  blinks  92.3%  one-sided  73.2%  expr-p95 0.189  mean 0.0658
+lm           0.02  19.2%  blinks  92.3%  one-sided  73.2%  expr-p95 0.214  mean 0.0785
+lm          0.025  16.7%  blinks  92.3%  one-sided  56.1%  expr-p95 0.263  mean 0.0911
+lm           0.03  15.3%  blinks  92.3%  one-sided  61.0%  expr-p95 0.298  mean 0.1027
+lm           0.04  13.8%  blinks  76.9%  one-sided  65.9%  expr-p95 0.342  mean 0.1169
+lm           0.05  13.4%  blinks  92.3%  one-sided  53.7%  expr-p95 0.390  mean 0.1220
+lm           0.07  12.9%  blinks  76.9%  one-sided  51.2%  expr-p95 0.404  mean 0.1258
+expr         0.05  50.3%  blinks 100.0%  one-sided  90.2%  expr-p95 0.046  mean 0.0187
+expr          0.1  31.2%  blinks  92.3%  one-sided  92.7%  expr-p95 0.093  mean 0.0405
+expr         0.15  22.5%  blinks  92.3%  one-sided  75.6%  expr-p95 0.137  mean 0.0592
+expr          0.2  19.0%  blinks  92.3%  one-sided  68.3%  expr-p95 0.178  mean 0.0749
+expr         0.25  17.1%  blinks  92.3%  one-sided  68.3%  expr-p95 0.209  mean 0.0846
+expr          0.3  15.5%  blinks  92.3%  one-sided  70.7%  expr-p95 0.248  mean 0.0951
+expr          0.4  14.2%  blinks  84.6%  one-sided  51.2%  expr-p95 0.318  mean 0.1102
+expr          0.5  13.3%  blinks  69.2%  one-sided  43.9%  expr-p95 0.354  mean 0.1184
+norm          0.2  82.9%  blinks 100.0%  one-sided  92.7%  expr-p95 0.034  mean 0.0114
+norm          0.3  65.8%  blinks 100.0%  one-sided  90.2%  expr-p95 0.076  mean 0.0199
+norm          0.4  51.0%  blinks 100.0%  one-sided  85.4%  expr-p95 0.123  mean 0.0348
+norm          0.5  41.6%  blinks  92.3%  one-sided  82.9%  expr-p95 0.188  mean 0.0485
+norm          0.6  33.9%  blinks  84.6%  one-sided  70.7%  expr-p95 0.254  mean 0.0629
+norm          0.8  23.4%  blinks  84.6%  one-sided  68.3%  expr-p95 0.321  mean 0.0877
+norm          1.0  18.7%  blinks  84.6%  one-sided  65.9%  expr-p95 0.377  mean 0.1031
+norm          1.3  15.6%  blinks  76.9%  one-sided  53.7%  expr-p95 0.450  mean 0.1210
+norm          1.7  13.8%  blinks  53.8%  one-sided  58.5%  expr-p95 0.440  mean 0.1261
+norm          2.2  13.1%  blinks  38.5%  one-sided  48.8%  expr-p95 0.433  mean 0.1324
+norm+gate     0.2  83.6%  blinks 100.0%  one-sided  95.1%  expr-p95 0.032  mean 0.0109
+norm+gate     0.3  67.6%  blinks 100.0%  one-sided  95.1%  expr-p95 0.069  mean 0.0188
+norm+gate     0.4  54.0%  blinks 100.0%  one-sided  90.2%  expr-p95 0.108  mean 0.0310
+norm+gate     0.5  46.1%  blinks  92.3%  one-sided  87.8%  expr-p95 0.156  mean 0.0402
+norm+gate     0.6  39.0%  blinks  84.6%  one-sided  75.6%  expr-p95 0.211  mean 0.0526
+norm+gate     0.8  29.7%  blinks  92.3%  one-sided  75.6%  expr-p95 0.277  mean 0.0721
+norm+gate     1.0  26.0%  blinks  92.3%  one-sided  73.2%  expr-p95 0.290  mean 0.0805
+norm+gate     1.3  23.7%  blinks  84.6%  one-sided  73.2%  expr-p95 0.330  mean 0.0907
+norm+gate     1.7  21.6%  blinks  76.9%  one-sided  70.7%  expr-p95 0.349  mean 0.0993
+norm+gate     2.2  21.2%  blinks  76.9%  one-sided  73.2%  expr-p95 0.349  mean 0.1003

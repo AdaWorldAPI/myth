@@ -20,7 +20,8 @@ import av
 import numpy as np
 
 clip, myth_path, mp_path = sys.argv[1:4]
-W, H = 1280, 704
+with av.open(clip) as _c:
+    W, H = _c.streams.video[0].width, _c.streams.video[0].height
 myth = np.fromfile(myth_path, dtype="<f4").reshape(-1, 478, 2).astype(np.float64)
 mp = np.fromfile(mp_path, dtype="<f4").reshape(-1, 478, 2).astype(np.float64)
 N = mp.shape[0]
@@ -55,7 +56,7 @@ def refs(i):
 
 
 # ---- pass 2: per-frame velocity lookup at arbitrary points, streaming ----
-UW, UH = W // 4, H // 4
+UW, UH = W // 4, (H + 3) // 4
 
 
 def velocity_maps():

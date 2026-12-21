@@ -9,7 +9,7 @@ checked on frame sheets before any label was assigned. Local only.
 | 52 | `0a824ba697ef25ca` | frown with skewed mouth, wide eyes, half-closed lids, smile |
 | 53 | `9e229c1fe9050b4c` | smile, one raised brow; mouth partly below the frame |
 | 54 | `b096823787bef8e7` | smile, raised brows, blink, head tilt |
-| 55 | `e3e65dc21c75a20e` | raised brows, side glance, frown, smile, eyes closing; dark hair |
+| 55 | `e3e65dc21c75a20e` | raised brows, side glance, frown, smile, eyes closing |
 
 ## Myth vs MediaPipe (every frame inferred)
 
