@@ -2,7 +2,10 @@
 
 PyAV 19.1 (bundled libavcodec 63), `flags2=+export_mvs`,
 `AV_FRAME_DATA_MOTION_VECTORS` → `AVMotionVector` (source, w, h, src, dst,
-flags, motion_x/y, motion_scale = 4). All 8 clips: H.264 High L4.1,
+flags, motion_x/y, motion_scale = 4). Blocks are 16 or 8 px only (sub-8×8
+partitions collapse), and `source` is the H.264 list index (L0/L1), not a
+temporal direction (`mpegutils.c:34-51,157-190`, cc-006). Reading L0 as past
+and L1 as future is a further inference; it fits these clips' scores. All 8 clips: H.264 High L4.1,
 yuv420p, B-pyramid (I B B B P), MV side data on every non-I frame;
 c6 has 3 I-frames.
 

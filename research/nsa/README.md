@@ -76,6 +76,7 @@ Myth CC runs (`verifier/cc/`, same 8 clips by hash):
 | cc-003 | H.264 MV harvest, reference semantics | B-pyramid inferred per position; MV amplitude 0.75–1.04; +2,972 ns/frame |
 | cc-004 | landmark transport by decoder MVs | R=8 p95 25.9→4.6 px (turn); falsified on lighting |
 | cc-005 | MV gate; MV + LK-fallback hybrid | gate: blink recall 5/8 clips; hybrid falsifier #2 **fired** (c6) |
+| cc-006 | decoder source harvest, pinned | corrects v6-012: `source` = L0/L1, H.264 per-MB QP is exported |
 
 **Clip labels** (cc, verified visually): v6-014 content labels fit only
 the blink and rotation clips; the other six are rotated by one file, and
