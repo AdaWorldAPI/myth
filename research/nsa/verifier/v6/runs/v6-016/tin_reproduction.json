@@ -1,0 +1,40 @@
+{
+ "grid_pts": {
+  "dims": 12,
+  "accuracy": 0.125,
+  "historical": "29.8% (photography grid)",
+  "bytes": 24
+ },
+ "grid_lines": {
+  "dims": 192,
+  "accuracy": 0.125,
+  "historical": null,
+  "bytes": 384
+ },
+ "hotspot": {
+  "dims": 768,
+  "accuracy": 0.125,
+  "historical": "43.5%",
+  "bytes": 1536
+ },
+ "centroid": {
+  "dims": 432,
+  "accuracy": 0.13,
+  "historical": "50.5%",
+  "bytes": 864
+ },
+ "golden_step": {
+  "tag": "raw_12288D",
+  "dims": 12288,
+  "rho_golden": 0.1433,
+  "rho_random": 0.7327
+ },
+ "multiscan": {
+  "scan_nw": 0.115,
+  "scan_ne": 0.115,
+  "scan_sw": 0.105,
+  "scan_se": 0.14,
+  "scan_ct": 0.205,
+  "NARS_combined": 0.18
+ }
+}
