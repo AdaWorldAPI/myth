@@ -67,6 +67,20 @@ mathematical substrate?*
 | v7-002 | ndarray throughput | tiny GEMM 198 ns (call-bound); vssin 2 ns/lane scalar; PmMac 128 ns/64-lane |
 | v7-003 | Rodrigues conventions | matrix ≡ quat 1.8e-15; skew/barycentric eliminations exact 0.0 |
 
+Myth CC runs (`verifier/cc/`, same 8 clips by hash):
+
+| Run | Content | Key result |
+|---|---|---|
+| cc-001 | grid LK6 + IT1 | confident recall 2–4× (13–40 %), precision ≥ 90 % except c4 |
+| cc-002 | temporal accumulation / curve prefetch | prefetch + selective IT1: amplitude 0.69–0.99 at 37–76 % IT1 work |
+| cc-003 | H.264 MV harvest, reference semantics | B-pyramid per position; MV amplitude 0.75–1.04; +2,972 ns/frame |
+| cc-004 | landmark transport by decoder MVs | R=8 p95 25.9→4.6 px (turn); falsified on lighting |
+| cc-005 | MV gate; MV + LK-fallback hybrid | gate: blink recall 5/8 clips; hybrid falsifier #2 **fired** (c6) |
+
+**Clip labels** (cc, verified visually): the v6-014 labels match for
+the first two clips but are shifted by one for the last five; see
+`verifier/cc/README.md`. Re-check any v6 per-clip claim keyed by label.
+
 (Skipped run IDs: **v6-006 and v6-011 were never created** — no artifacts,
 no references anywhere in the archive; verified 2026-12-21, not renamed.)
 
@@ -116,7 +130,9 @@ binary. Clips: local-only, never committed (hashes in
 
 1. Prepared-vs-oneshot at block-raster scale (~5,500 codec blocks/frame) —
    absolute cost unmeasured.
-2. Hybrid MV+LK6 gate must beat both pure paths on fast motion (clip 6).
+2. ~~Hybrid MV+LK6 gate must beat both pure paths on fast motion (clip 6).~~
+   **Fired** (cc-005): per-landmark patch-LK fallback 61.3 px p95 vs MV
+   gate 48.9 px and LK gate 10.2 px; fast motion needs re-inference.
 3. Landmark-only skinning cost advantage must survive real FLAME support
    densities (v7-001 was synthetic, W ≤ 2 joints/vertex).
 4. Golden-step escalation tier stays dropped unless committed historical

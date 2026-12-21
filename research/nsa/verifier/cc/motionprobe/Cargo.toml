@@ -1,0 +1,10 @@
+[package]
+name = "motionprobe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+[workspace]
+[dependencies]
+ndarray = { path = "/tmp/claude-0/s/628592883752/scratchpad/nd_467_1986" }
+num-bigint = "0.4"
+num-traits = "0.2"

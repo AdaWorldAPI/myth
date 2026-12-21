@@ -1,0 +1,45 @@
+{
+ "note": "Clips are local-only (Grok-generated synthetic faces), never committed. Index = cN.out file names in cc-00x runs.",
+ "clips": [
+  {
+   "clip": 0,
+   "label": "blink (blinkclip/clip.mp4)",
+   "sha256": "40f180af4005fe299c2ccdce80598167e2b3f36cf9f2d4d616fdb21c9afb4aca"
+  },
+  {
+   "clip": 1,
+   "label": "1 head turn",
+   "sha256": "ed04edfae15fde5132fd292f5939f2bf70e7c821bbaf9299dcd39aac6f990e67"
+  },
+  {
+   "clip": 2,
+   "label": "2 nod and tilt",
+   "sha256": "bb448349f16954b725f4686f48839d0be5f49ed559ed6d916e4e6f44ad264b4d"
+  },
+  {
+   "clip": 3,
+   "label": "3 lighting",
+   "sha256": "0785c01c97a5f5fa3098fb0f2d16a382cccb4bee05425d7b8965f0acda3ba985"
+  },
+  {
+   "clip": 4,
+   "label": "4 expressions",
+   "sha256": "2f10ad0aea2a32512ce10b5f43a3574b1fd3b0bef6869d6076c1048fc6e77646"
+  },
+  {
+   "clip": 5,
+   "label": "5 talking",
+   "sha256": "07d913032e6dd9cb78bf1f4c642f7e3d9a9d6529e16e5cee405875e461fe46cb"
+  },
+  {
+   "clip": 6,
+   "label": "6 fast motion",
+   "sha256": "09a78b598dd8361b029c26e503999eed12c644db0dad572aadfed877de0a34bc"
+  },
+  {
+   "clip": 7,
+   "label": "7 occlusion",
+   "sha256": "82ec346d2c25e2b02bf8c2aa9dcffd149128957df28eb482631b57aecce0e0ef"
+  }
+ ]
+}

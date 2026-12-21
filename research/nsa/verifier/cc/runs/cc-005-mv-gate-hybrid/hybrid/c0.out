@@ -1,0 +1,9 @@
+== clip.mp4 | 2 MediaPipe blink events
+   HYBRID (MV default + per-landmark LK fallback, RMAX 8) | inferred  40/241  17% | blinks 2/2 | p95   2.42 max  120.05 px | LK patches 77.1/frame, refused 35.3%
+   stride R=2 + mv-median transport | inferred 121/241  50% | blinks 2/2 | p95   0.72 max   18.32 px
+   stride R=3 + mv-median transport | inferred  81/241  34% | blinks 2/2 | p95   0.98 max   54.67 px
+   stride R=4 + mv-median transport | inferred  61/241  25% | blinks 2/2 | p95   1.38 max   28.64 px
+   stride R=6 + mv-median transport | inferred  41/241  17% | blinks 2/2 | p95   1.83 max   60.98 px
+   stride R=8 + mv-median transport | inferred  31/241  13% | blinks 1/2 | p95   2.53 max   65.66 px
+   MV gate k=2 (RMAX 8, miss+disp floors) | inferred  46/241  19% | blinks 2/2 | p95   1.90 max   28.64 px
+   MV gate k=3 (RMAX 8, miss+disp floors) | inferred  38/241  16% | blinks 2/2 | p95   2.20 max   28.64 px

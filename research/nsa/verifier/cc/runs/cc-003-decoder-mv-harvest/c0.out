@@ -1,0 +1,23 @@
+== clip.mp4 | frames 241 | I 1 P 60 B 180 | MV blocks 1323029
+   cost per frame: plain decode 2550223 ns (2.83 ns/px) | decode+export_mvs+MV array 2322589 ns (+-227634 ns) | +scoring (research harness) 9965473 ns
+   face-box coverage: forward MV 68.9% | backward MV 58.4% | no MV evidence 0.9%
+   bwd B B1 d=1         cells  1947 moving   107 | median cos +0.934 cos>0.7  66.4% | median |u|/|v| 0.55 | EPE median 0.23 p90 0.74 px
+   bwd B B1 next-anchor cells  1947 moving   751 | median cos +0.980 cos>0.7  81.9% | median |u|/|v| 0.29 | EPE median 0.55 p90 1.79 px
+   bwd B B1 pyramid     cells  1947 moving   107 | median cos +0.934 cos>0.7  66.4% | median |u|/|v| 0.55 | EPE median 0.23 p90 0.74 px
+   bwd B B2 d=1         cells  1946 moving   117 | median cos +0.962 cos>0.7  75.2% | median |u|/|v| 0.97 | EPE median 0.36 p90 0.84 px
+   bwd B B2 next-anchor cells  1946 moving   465 | median cos +0.981 cos>0.7  85.8% | median |u|/|v| 0.76 | EPE median 0.35 p90 0.80 px
+   bwd B B2 pyramid     cells  1946 moving   465 | median cos +0.981 cos>0.7  85.8% | median |u|/|v| 0.76 | EPE median 0.35 p90 0.80 px
+   bwd B B3 d=1         cells  1948 moving   114 | median cos +0.955 cos>0.7  69.3% | median |u|/|v| 0.37 | EPE median 0.17 p90 0.46 px
+   bwd B B3 next-anchor cells  1948 moving   114 | median cos +0.955 cos>0.7  69.3% | median |u|/|v| 0.37 | EPE median 0.17 p90 0.46 px
+   bwd B B3 pyramid     cells  1948 moving   114 | median cos +0.955 cos>0.7  69.3% | median |u|/|v| 0.37 | EPE median 0.17 p90 0.46 px
+   fwd B B1 d=1         cells  1947 moving   113 | median cos +0.929 cos>0.7  64.6% | median |u|/|v| 0.29 | EPE median 0.17 p90 0.50 px
+   fwd B B1 prev-anchor cells  1947 moving   113 | median cos +0.929 cos>0.7  64.6% | median |u|/|v| 0.29 | EPE median 0.17 p90 0.50 px
+   fwd B B1 pyramid     cells  1947 moving   113 | median cos +0.929 cos>0.7  64.6% | median |u|/|v| 0.29 | EPE median 0.17 p90 0.50 px
+   fwd B B2 d=1         cells  1941 moving   108 | median cos +0.941 cos>0.7  63.0% | median |u|/|v| 0.82 | EPE median 0.31 p90 0.94 px
+   fwd B B2 prev-anchor cells  1941 moving   435 | median cos +0.976 cos>0.7  78.9% | median |u|/|v| 0.67 | EPE median 0.36 p90 1.00 px
+   fwd B B2 pyramid     cells  1941 moving   435 | median cos +0.976 cos>0.7  78.9% | median |u|/|v| 0.67 | EPE median 0.36 p90 1.00 px
+   fwd B B3 d=1         cells  1947 moving   119 | median cos +0.965 cos>0.7  77.3% | median |u|/|v| 0.45 | EPE median 0.20 p90 0.57 px
+   fwd B B3 prev-anchor cells  1947 moving   749 | median cos +0.956 cos>0.7  75.2% | median |u|/|v| 0.14 | EPE median 0.61 p90 1.94 px
+   fwd B B3 pyramid     cells  1947 moving   119 | median cos +0.965 cos>0.7  77.3% | median |u|/|v| 0.45 | EPE median 0.20 p90 0.57 px
+   fwd P P d=1          cells  1948 moving   113 | median cos +0.965 cos>0.7  61.9% | median |u|/|v| 1.99 | EPE median 1.04 p90 2.44 px
+   fwd P P prev-anchor  cells  1948 moving   960 | median cos +0.976 cos>0.7  85.6% | median |u|/|v| 1.02 | EPE median 0.71 p90 1.72 px

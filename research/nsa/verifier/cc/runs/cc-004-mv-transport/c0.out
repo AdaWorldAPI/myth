@@ -1,0 +1,13 @@
+== clip.mp4 | frames 241 | MV velocity lookup build 10106744 ns/frame (incl. decode)
+   R=2 hold    | landmark error vs MediaPipe: median 0.14 p95 0.92 max 18.82 px
+   R=2 mv      | landmark error vs MediaPipe: median 0.14 p95 0.81 max 37.15 px | missing MV evidence at 0.1% of landmark lookups
+   R=2 mv+pred | landmark error vs MediaPipe: median 0.14 p95 0.81 max 37.15 px | missing MV evidence at 0.1% of landmark lookups
+   R=2 mv+median | landmark error vs MediaPipe: median 0.13 p95 0.72 max 18.32 px | missing MV evidence at 0.1% of landmark lookups
+   R=4 hold    | landmark error vs MediaPipe: median 0.31 p95 2.09 max 35.45 px
+   R=4 mv      | landmark error vs MediaPipe: median 0.31 p95 1.54 max 39.96 px | missing MV evidence at 0.2% of landmark lookups
+   R=4 mv+pred | landmark error vs MediaPipe: median 0.31 p95 1.54 max 79.83 px | missing MV evidence at 0.2% of landmark lookups
+   R=4 mv+median | landmark error vs MediaPipe: median 0.29 p95 1.38 max 28.64 px | missing MV evidence at 0.2% of landmark lookups
+   R=8 hold    | landmark error vs MediaPipe: median 0.69 p95 4.49 max 66.92 px
+   R=8 mv      | landmark error vs MediaPipe: median 0.57 p95 2.77 max 93.15 px | missing MV evidence at 0.4% of landmark lookups
+   R=8 mv+pred | landmark error vs MediaPipe: median 0.57 p95 2.78 max 104.43 px | missing MV evidence at 0.4% of landmark lookups
+   R=8 mv+median | landmark error vs MediaPipe: median 0.53 p95 2.53 max 65.66 px | missing MV evidence at 0.4% of landmark lookups
