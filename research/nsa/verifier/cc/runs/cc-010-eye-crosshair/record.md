@@ -56,7 +56,9 @@ recall; head 33 % / 29 % with n = 14 and small turns).
 
 - Head-only turns are almost absent (n = 5): in these clips the gaze stays on
   the camera, so the eyes counter-rotate (gaze vs yaw r = −0.67).
+- All 38 "both" cases and all 10 starts beyond 30° come from one fast head
+  shake in one clip (checked in cc-011).
 - Overlapping 6-frame windows are not independent samples.
 - Landmarks were available on every frame. Driving the crosshair and nose
-  offset from transported points between inferences is not tested yet.
+  offset from transported points between inferences is tested in cc-011.
 - Yaw only; pitch (vertical spacing) was not evaluated.

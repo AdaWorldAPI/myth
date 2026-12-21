@@ -81,6 +81,7 @@ Myth CC runs (`verifier/cc/`, same 8 clips by hash):
 | cc-008 | five expression / face-loss clips | MV gate misses one-sided expression like a stride does (15/25 vs 16/25) |
 | cc-009 | expression trigger + curve | codec global + LK local beats a stride on events; curve cuts expression p95 error 20–24 % |
 | cc-010 | eye vs head turn from landmark geometry | crosshair + nose offset separate them; grid spacing too weak |
+| cc-011 | head turn and gaze between inferences | yaw / pitch from the decoder vectors near the landmark ceiling; not for fast shakes; gaze needs pixels |
 
 **Clip labels** (cc, verified visually): v6-014 content labels fit only
 the blink and rotation clips; the other six are rotated by one file, and

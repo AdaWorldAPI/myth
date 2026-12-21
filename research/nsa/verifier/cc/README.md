@@ -55,6 +55,7 @@ Consequences for v6-014 / v6-015 (counts only; events were not matched):
 | cc-008 | five expression / face-loss clips | presence 1,205/1,205; MV gate no better than stride on one-sided expression (15/25 vs 16/25); one code per object 5/5 KILL |
 | cc-009 | expression trigger and curve: codec global + LK local | held-out at 26 %: blinks 13/13, one-sided 83 % vs 79 % / 70 % for a stride; curve cuts expression p95 error 20–24 % without inference; decoder MVs alone fail |
 | cc-010 | eye vs head turn: iris crosshair, grid spacing, nose offset | clear eye-only turns 98 % right; crosshair vs gaze r 0.96, nose offset vs yaw r 0.95; shrinking distance only useful beyond 30° |
+| cc-011 | crosshair and head turn carried between inferences | head turn from the whole vector field: held-out yaw 0.38° vs 0.68° held (ceiling 0.33°); fails on a fast head shake; gaze carry only partial (glances 61 %) |
 
 `motionprobe/` is the Rust probe for cc-001/002 (modes `GRID`, `GRID_RAW`
 for raw gray frames on stdin; path dependency on an ndarray checkout for
