@@ -1,0 +1,13 @@
+{
+ "A_mat_vs_quat_maxerr_f64": 1.7763568394002505e-15,
+ "B_skew_store_maxerr": 0.0,
+ "B_skew_equals_reference": true,
+ "C_barycentric_maxerr": 0.0,
+ "D_zero_rotation": 0.0,
+ "D_near_zero_1e-12": 1e-12,
+ "D_antipodal_is_inverse": 0.0,
+ "D_wraparound_2pi": 4.440892098500626e-16,
+ "D_incremental_drift_dot": 1.0,
+ "D_incremented_vector_err_NOTE": "see D_incremental_vector_err",
+ "D_incremental_vector_err": 1.199040866595169e-14
+}
