@@ -38,7 +38,7 @@ part: a short event between two inferences is missed or late.
 - **Mirror response:** a second head answers mirrored, 0.2–0.45 s late and
   softened. It reads its own muscles into five slow states (time constant
   1.2 s), and each state adds its own expression.
-- With the feedback on, the answering smile stays above 0.2 for 0.6 s
+- With the feedback on, the answering smile stays above 0.2 for 0.7 s
   longer on one clip and 0.4 s longer on another. In a third it lasts to
   the clip's end either way. The gains are bounded: no shape runs away.
 
