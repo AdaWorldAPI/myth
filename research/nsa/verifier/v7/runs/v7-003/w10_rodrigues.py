@@ -62,7 +62,7 @@ res["A_mat_vs_quat_maxerr_f64"] = float(np.max(errs))
 # B. skew elimination
 v = rng.normal(0, 1, 3)
 res["B_skew_store_maxerr"] = float(np.abs(skew_store(v) - tf_rodrigues(v) * 0 - skew_store(v)).max())
-K_ref = np.array([[0, -v[2], v[1]], [r2 := v[2], 0, -v[0]], [-v[1], v[0], 0]]) if False else np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+K_ref = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
 res["B_skew_equals_reference"] = bool(np.array_equal(skew_store(v), K_ref))
 
 # C. barycentric fold equivalence
