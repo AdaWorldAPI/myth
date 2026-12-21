@@ -1,0 +1,50 @@
+{
+ "blink_20-38-44": {
+  "file_sha256_16": "40f180af4005fe29",
+  "frame0_rgb_sha256_16": "aa5318e0f17d83dd",
+  "w": 1280,
+  "h": 704
+ },
+ "rotation_00-47-36": {
+  "file_sha256_16": "ed04edfae15fde51",
+  "frame0_rgb_sha256_16": "3d01a83f72bee928",
+  "w": 1280,
+  "h": 704
+ },
+ "blinklight_00-48-27": {
+  "file_sha256_16": "bb448349f16954b7",
+  "frame0_rgb_sha256_16": "4dfb5276e9d4837b",
+  "w": 1280,
+  "h": 704
+ },
+ "smilesquint_00-49-13": {
+  "file_sha256_16": "0785c01c97a5f5fa",
+  "frame0_rgb_sha256_16": "2436a9b9b6f30bca",
+  "w": 1280,
+  "h": 704
+ },
+ "speech_00-50-01": {
+  "file_sha256_16": "2f10ad0aea2a3251",
+  "frame0_rgb_sha256_16": "c01aa2a9910d6e06",
+  "w": 1280,
+  "h": 704
+ },
+ "slowturn_00-51-03": {
+  "file_sha256_16": "07d913032e6dd9cb",
+  "frame0_rgb_sha256_16": "e1c5cd125f0d2b1e",
+  "w": 1280,
+  "h": 704
+ },
+ "occl_00-51-50": {
+  "file_sha256_16": "09a78b598dd8361b",
+  "frame0_rgb_sha256_16": "95c80d951f76b369",
+  "w": 1280,
+  "h": 704
+ },
+ "nodtilt_00-52-25": {
+  "file_sha256_16": "82ec346d2c25e2b0",
+  "frame0_rgb_sha256_16": "8976abacc6d2c02a",
+  "w": 1280,
+  "h": 704
+ }
+}

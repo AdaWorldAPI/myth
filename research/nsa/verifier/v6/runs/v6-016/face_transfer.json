@@ -1,0 +1,30 @@
+{
+ "rotation": {
+  "frames": 233,
+  "driftA_p50": 0.9999,
+  "driftC_p50": 0.3395,
+  "driftD_p50": 0.2792,
+  "heel_rate": 0.0
+ },
+ "blinklight": {
+  "frames": 240,
+  "driftA_p50": 0.9999,
+  "driftC_p50": 0.3585,
+  "driftD_p50": 0.228,
+  "heel_rate": 0.0
+ },
+ "speech": {
+  "frames": 240,
+  "driftA_p50": 0.9999,
+  "driftC_p50": 0.3335,
+  "driftD_p50": 0.259,
+  "heel_rate": 0.0
+ },
+ "slowturn": {
+  "frames": 239,
+  "driftA_p50": 0.9997,
+  "driftC_p50": 0.2807,
+  "driftD_p50": 0.2988,
+  "heel_rate": 0.0
+ }
+}

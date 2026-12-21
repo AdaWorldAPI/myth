@@ -1,0 +1,28 @@
+{
+ "A_vs_oracle_J_maxerr_f64": 1.1102230246251565e-16,
+ "F_vs_A_J_maxerr_f64": 1.6653345369377348e-16,
+ "F_prep_s": 3.2e-05,
+ "F_matmul_dims": {
+  "JtB_s": [
+   5,
+   3,
+   8
+  ],
+  "JtB_e": [
+   5,
+   3,
+   6
+  ],
+  "note": "offline compose; runtime is NJ*3 x NB/NE matvec"
+ },
+ "S_vs_A_maxerr_f64": 5.312590645178972e-17,
+ "S_note": "full re-eval minus sparse delta: exact by linearity; cost = nnz basis cols",
+ "E_vs_A_lm_maxerr_f64": 0.0,
+ "E_work_fraction": {
+  "verts": "23/300",
+  "joints": "5/5",
+  "skinning_mults": "115/1500"
+ },
+ "f32_vs_f64_V_maxerr": 5.200164343577285e-08,
+ "f32_vs_f64_lm_maxerr": 3.0158515906819616e-08
+}

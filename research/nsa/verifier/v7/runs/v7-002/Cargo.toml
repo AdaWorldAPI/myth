@@ -1,0 +1,10 @@
+[package]
+name = "throughput-probe"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ndarray = { path = "/mnt/agents/ndarray2", default-features = false, features = ["std", "linalg"] }
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,146 @@
+{
+ "blink": {
+  "frames": 241,
+  "key": 1,
+  "pict": {
+   "1": 1,
+   "3": 180,
+   "2": 60
+  },
+  "frames_with_mv": 240,
+  "n_mv": 1323029,
+  "shapes": {
+   "8x8": 150500,
+   "8x16": 68970,
+   "16x8": 69164,
+   "16x16": 1034395
+  },
+  "source": {
+   "-1": 787175,
+   "1": 535854
+  },
+  "motion_scale": {
+   "4": 1323029
+  },
+  "flags": {
+   "unexposed": 1323029
+  },
+  "trunc_violations": 0,
+  "max_abs_mv_qpel": 793,
+  "pts_dts_inversions": 0,
+  "side_data": {
+   "Type.SEI_UNREGISTERED": 1,
+   "Type.MOTION_VECTORS": 240
+  },
+  "wall_ns": 2106288704,
+  "mv_per_frame": 5489.7
+ },
+ "rotation": {
+  "frames": 241,
+  "key": 1,
+  "pict": {
+   "1": 1,
+   "3": 180,
+   "2": 60
+  },
+  "frames_with_mv": 240,
+  "n_mv": 1357550,
+  "shapes": {
+   "8x8": 156528,
+   "8x16": 71582,
+   "16x8": 60284,
+   "16x16": 1069156
+  },
+  "source": {
+   "-1": 804961,
+   "1": 552589
+  },
+  "motion_scale": {
+   "4": 1357550
+  },
+  "flags": {
+   "unexposed": 1357550
+  },
+  "trunc_violations": 0,
+  "max_abs_mv_qpel": 402,
+  "pts_dts_inversions": 0,
+  "side_data": {
+   "Type.SEI_UNREGISTERED": 1,
+   "Type.MOTION_VECTORS": 240
+  },
+  "wall_ns": 2062660427,
+  "mv_per_frame": 5633.0
+ },
+ "speech": {
+  "frames": 241,
+  "key": 1,
+  "pict": {
+   "1": 1,
+   "3": 180,
+   "2": 60
+  },
+  "frames_with_mv": 240,
+  "n_mv": 1329603,
+  "shapes": {
+   "8x8": 144412,
+   "8x16": 73762,
+   "16x8": 72866,
+   "16x16": 1038563
+  },
+  "source": {
+   "-1": 790897,
+   "1": 538706
+  },
+  "motion_scale": {
+   "4": 1329603
+  },
+  "flags": {
+   "unexposed": 1329603
+  },
+  "trunc_violations": 0,
+  "max_abs_mv_qpel": 552,
+  "pts_dts_inversions": 0,
+  "side_data": {
+   "Type.SEI_UNREGISTERED": 1,
+   "Type.MOTION_VECTORS": 240
+  },
+  "wall_ns": 2088685875,
+  "mv_per_frame": 5517.0
+ },
+ "occlusion": {
+  "frames": 241,
+  "key": 1,
+  "pict": {
+   "1": 1,
+   "3": 180,
+   "2": 60
+  },
+  "frames_with_mv": 240,
+  "n_mv": 1283809,
+  "shapes": {
+   "8x8": 184020,
+   "8x16": 104490,
+   "16x8": 112622,
+   "16x16": 882677
+  },
+  "source": {
+   "-1": 764558,
+   "1": 519251
+  },
+  "motion_scale": {
+   "4": 1283809
+  },
+  "flags": {
+   "unexposed": 1283809
+  },
+  "trunc_violations": 0,
+  "max_abs_mv_qpel": 1891,
+  "pts_dts_inversions": 0,
+  "side_data": {
+   "Type.SEI_UNREGISTERED": 1,
+   "Type.MOTION_VECTORS": 240
+  },
+  "wall_ns": 2162830481,
+  "mv_per_frame": 5327.0
+ }
+}
