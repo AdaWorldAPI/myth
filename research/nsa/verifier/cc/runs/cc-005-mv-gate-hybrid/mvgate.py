@@ -43,8 +43,15 @@ def refs(i):
         return a, None
     if types[i] != "B" or a is None or b is None:
         return None, None
-    mid, pos = (a + b) // 2, i - a
-    return {1: a, 2: a, 3: mid}.get(pos), {1: mid, 2: b, 3: b}.get(pos)
+    # Inferred per GOP (the export carries only a direction). The 3-B pyramid applies to anchor
+    # gap 4 only. Shorter gaps: keep just the unambiguous directions, never guess a reference.
+    gap, pos = b - a, i - a
+    if gap == 4:
+        mid = a + 2
+        return {1: a, 2: a, 3: mid}[pos], {1: mid, 2: b, 3: b}[pos]
+    if gap == 2:
+        return a, b
+    return (a if pos == 1 else None), (b if pos == gap - 1 else None)
 
 
 def velocity_maps():

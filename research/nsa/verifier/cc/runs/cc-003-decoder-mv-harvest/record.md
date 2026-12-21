@@ -6,10 +6,13 @@ flags, motion_x/y, motion_scale = 4). All 8 clips: H.264 High L4.1,
 yuv420p, B-pyramid (I B B B P), MV side data on every non-I frame;
 c6 has 3 I-frames.
 
-Reference semantics established against landmark truth, not assumed
-(export carries direction only): P → previous anchor (d = 4); B₂ → both
-anchors; B₁ → previous anchor / B₂; B₃ → B₂ / next anchor. Near c6's extra
-I-frames the pyramid does not hold: GOP structure must be read per GOP.
+Reference semantics are **inferred per GOP** from landmark displacement,
+not read from the stream (export carries direction only; v6-012's
+challenge accepted): P → previous anchor (d = 4); B₂ → both
+anchors; B₁ → previous anchor / B₂; B₃ → B₂ / next anchor. This holds for
+an anchor gap of 4 frames: 1,401 of 1,424 B-frames. The other 23 (8 in c3,
+15 in c6) sit in shorter gaps, and `mvprobe.py` still scores them with
+gap-4 positions, so the c3/c6 per-position rows include them.
 
 MV vs single-pass LK on the grid (moving cells): direction equal or better
 on 7/8 clips; amplitude 0.75–1.04 vs 0.38–0.61. Lighting (c3): encoder

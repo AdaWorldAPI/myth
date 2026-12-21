@@ -25,13 +25,16 @@ solves in f64 (numpy); the production path is the integer fold.
 | c0 blink | 1.83 px · 2/2 · 17 % | 1.90 · 2/2 · 19 % | 2.42 · 2/2 · 17 % |
 | c1 head turn | 3.80 · 1/6 · 17 % | 3.35 · 5/6 · 20 % | 3.75 · 3/6 · 17 % |
 | c2 tilt + blinks | 3.21 · 4/9 · 17 % | 3.36 · 8/9 · 17 % | 3.76 · 8/9 · 14 % |
-| c3 lighting | 1.59 (max 135) · 5/7 · 17 % | 1.40 (max 42) · 6/7 · 20 % | 1.78 (max 42) · 1/7 · 15 % |
+| c3 lighting | 1.60 (max 135) · 5/7 · 17 % | 1.36 (max 42) · 6/7 · 19 % | 1.79 (max 42) · 1/7 · 15 % |
 | c4 expressions | 7.15 · 6/11 · 25 % | 7.81 · 9/11 · 24 % | 8.03 · 7/11 · 25 % |
 | c5 talking | 9.30 · 4/9 · 17 % | 9.31 · 4/9 · 16 % | 9.32 · 2/9 · 16 % |
-| c6 fast glance | 99.1 · 3/5 · 25 % | 48.9 · 2/5 · 22 % | 61.3 · 2/5 · 17 % |
+| c6 fast glance | 100.5 · 3/5 · 25 % | 38.4 · 2/5 · 24 % | 67.1 · 2/5 · 17 % |
 | c7 occlusion | 15.05 · 4/9 · 17 % | 15.45 · 6/9 · 17 % | 16.62 · 5/9 · 17 % |
 
-LK patches per frame: 13–143; refused 8–47 %.
+LK patches per frame: 13–143; refused 8–47 %. c3 and c6 are from the rerun
+after the anchor-gap correction (see cc-004); before it, c6 read 48.9 px
+(gate) and 61.3 px (hybrid). The stated rates differ between columns, so
+the hybrid comparison on c6 is not rate-matched.
 
 ## Reading
 
@@ -39,7 +42,7 @@ LK patches per frame: 13–143; refused 8–47 %.
   (missing evidence and neighbourhood dispersion are honest escalation
   signals; they cut the lighting outlier 135 → 42 px).
 - **Hybrid falsifier fired**: on c6 it does not beat both pure paths
-  (61.3 px vs MV gate 48.9 px; the LK gate + MC of EXO-631 `470fe853`
+  (67.1 px vs MV gate 38.4 px; the LK gate + MC of EXO-631 `470fe853`
   reached 10.2 px at 37 %). Per-landmark translation LK on 31×31 patches
   is refused 35 % of the time there and does not replace a re-inference.
   It also loses blink recall vs the plain MV gate (fewer re-inferences).

@@ -1,9 +1,9 @@
 == 59445b56 | 5 MediaPipe blink events
-   HYBRID (MV default + per-landmark LK fallback, RMAX 8) | inferred  41/241  17% | blinks 2/5 | p95  61.26 max  587.76 px | LK patches 143.0/frame, refused 34.9%
-   stride R=2 + mv-median transport | inferred 121/241  50% | blinks 5/5 | p95  30.03 max  343.22 px
-   stride R=3 + mv-median transport | inferred  81/241  34% | blinks 5/5 | p95  58.69 max  386.71 px
-   stride R=4 + mv-median transport | inferred  61/241  25% | blinks 3/5 | p95  99.07 max  514.44 px
-   stride R=6 + mv-median transport | inferred  41/241  17% | blinks 3/5 | p95 159.79 max  606.68 px
-   stride R=8 + mv-median transport | inferred  31/241  13% | blinks 1/5 | p95 138.85 max  606.68 px
-   MV gate k=2 (RMAX 8, miss+disp floors) | inferred  54/241  22% | blinks 2/5 | p95  48.89 max  641.02 px
-   MV gate k=3 (RMAX 8, miss+disp floors) | inferred  43/241  18% | blinks 2/5 | p95  82.40 max  641.02 px
+   HYBRID (MV default + per-landmark LK fallback, RMAX 8) | inferred  41/241  17% | blinks 2/5 | p95  67.09 max  634.47 px | LK patches 143.3/frame, refused 35.2%
+   stride R=2 + mv-median transport | inferred 121/241  50% | blinks 5/5 | p95  32.84 max  343.22 px
+   stride R=3 + mv-median transport | inferred  81/241  34% | blinks 5/5 | p95  60.85 max  386.71 px
+   stride R=4 + mv-median transport | inferred  61/241  25% | blinks 3/5 | p95 100.48 max  514.44 px
+   stride R=6 + mv-median transport | inferred  41/241  17% | blinks 3/5 | p95 164.55 max  606.68 px
+   stride R=8 + mv-median transport | inferred  31/241  13% | blinks 1/5 | p95 146.46 max  606.68 px
+   MV gate k=2 (RMAX 8, miss+disp floors) | inferred  58/241  24% | blinks 2/5 | p95  38.44 max  482.81 px
+   MV gate k=3 (RMAX 8, miss+disp floors) | inferred  43/241  18% | blinks 4/5 | p95  56.26 max  640.77 px
