@@ -1,0 +1,8 @@
+== 59445b56 | 5 MediaPipe blink events
+   stride R=2 + mv-median transport | inferred 121/241  50% | blinks 5/5 | p95  32.84 max  343.22 px
+   stride R=3 + mv-median transport | inferred  81/241  34% | blinks 5/5 | p95  60.85 max  386.71 px
+   stride R=4 + mv-median transport | inferred  61/241  25% | blinks 3/5 | p95 100.48 max  514.44 px
+   stride R=6 + mv-median transport | inferred  41/241  17% | blinks 3/5 | p95 164.55 max  606.68 px
+   stride R=8 + mv-median transport | inferred  31/241  13% | blinks 1/5 | p95 146.46 max  606.68 px
+   MV gate k=2 (RMAX 8, miss+disp floors) | inferred  58/241  24% | blinks 2/5 | p95  38.44 max  482.81 px
+   MV gate k=3 (RMAX 8, miss+disp floors) | inferred  43/241  18% | blinks 4/5 | p95  56.26 max  640.77 px

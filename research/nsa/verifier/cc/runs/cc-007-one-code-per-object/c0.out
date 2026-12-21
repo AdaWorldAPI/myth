@@ -1,0 +1,13 @@
+== clip.mp4
+  landmarks: 28 moving P-frames
+    zero             within 1 px  14.0% | residual median   1.85 p90    4.10 px
+    translation      within 1 px  66.8% | residual median   0.66 p90    2.64 px
+    similarity       within 1 px  71.7% | residual median   0.55 p90    2.42 px
+    affine           within 1 px  71.8% | residual median   0.52 p90    2.26 px
+    16 translations  within 1 px  82.4% | residual median   0.36 p90    1.56 px
+  mv: 45 moving P-frames
+    zero             within 1 px  23.4% | residual median   1.58 p90    3.51 px
+    translation      within 1 px  68.8% | residual median   0.64 p90    2.09 px
+    similarity       within 1 px  72.7% | residual median   0.58 p90    1.91 px
+    affine           within 1 px  74.5% | residual median   0.54 p90    1.79 px
+    16 translations  within 1 px  80.1% | residual median   0.48 p90    1.52 px

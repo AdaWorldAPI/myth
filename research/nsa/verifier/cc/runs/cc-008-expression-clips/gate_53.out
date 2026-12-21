@@ -1,0 +1,9 @@
+== cc12af29 | 2 MediaPipe blink events
+   HYBRID (MV default + per-landmark LK fallback, RMAX 8) | inferred  43/241  18% | blinks 1/2 | one-sided 1/2 | p95   9.68 max   80.58 px | LK patches 51.5/frame, refused 62.3%
+   stride R=2 + mv-median transport | inferred 121/241  50% | blinks 1/2 | one-sided 2/2 | p95   2.77 max   56.74 px
+   stride R=3 + mv-median transport | inferred  81/241  34% | blinks 1/2 | one-sided 2/2 | p95   4.10 max   56.74 px
+   stride R=4 + mv-median transport | inferred  61/241  25% | blinks 1/2 | one-sided 1/2 | p95   5.81 max   62.34 px
+   stride R=6 + mv-median transport | inferred  41/241  17% | blinks 1/2 | one-sided 2/2 | p95   8.11 max   56.74 px
+   stride R=8 + mv-median transport | inferred  31/241  13% | blinks 0/2 | one-sided 1/2 | p95  10.14 max   63.42 px
+   MV gate k=2 (RMAX 8, miss+disp floors) | inferred  50/241  21% | blinks 1/2 | one-sided 1/2 | p95   7.26 max   62.34 px
+   MV gate k=3 (RMAX 8, miss+disp floors) | inferred  35/241  15% | blinks 1/2 | one-sided 1/2 | p95   8.94 max   62.34 px
