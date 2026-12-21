@@ -1,0 +1,2 @@
+GRID 10x6 single-pass LK vs MediaPipe landmark motion | face cells with truth 4364 | refused 656 (15.0%) | Pearson r: x 0.614, y 0.424 | moving cells (|v|>=1px) 1829: median cos +0.962, cos>0.7 78.0%, median |u|/|v| 0.38 | EPE median 0.47 p90 20.85 px | Kimi confident-motion: 169 cells, precision (|v|>=1) 95.9%, recall of moving 8.9% | stream 6.21 ns/px incl. decode
+  after IT1 | moving cells: median cos +0.971, cos>0.7 79.1%, median |u|/|v| 0.58 | EPE median 0.45 p90 16.46 px | Kimi confident-motion: 245 cells, precision (|v|>=1) 97.1%, recall of moving 13.0%

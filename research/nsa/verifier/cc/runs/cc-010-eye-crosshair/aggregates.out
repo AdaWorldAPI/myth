@@ -1,0 +1,30 @@
+yaw range per held-out clip (deg): {'56': (-12, 3), '58': (-15, 8), '59': (-11, 1), '60': (-13, 0), '61': (-13, 8), '64': (-28, 0)}
+nose offset = -0.000 + 0.716 tan(yaw), fitted on 12 training clips
+held-out, mean within-clip correlation:
+  corner distance vs cos(yaw) +0.64 | zoom-free ratio vs cos(yaw) +0.37 | nose offset vs yaw +0.95
+  crosshair vs gaze +0.96 | crosshair vs head yaw -0.51 | gaze vs head yaw -0.67
+training: yaw error (deg) 2, 4, 7 frames after a known pose | all | turned > 5 deg (n=235)
+  hold             mean  0.88 p95  2.89 | mean 18.04 p95 48.64
+  corner distance  mean  3.59 p95 12.68 | mean 11.48 p95 46.45
+  thirds distance  mean  4.56 p95 15.70 | mean 23.90 p95 82.19
+  nose offset      mean  0.37 p95  1.22 | mean  2.77 p95  9.16
+held-out: yaw error (deg) 2, 4, 7 frames after a known pose | all | turned > 5 deg (n=34)
+  hold             mean  0.73 p95  2.74 | mean  6.00 p95  7.24
+  corner distance  mean  3.78 p95 11.21 | mean  9.34 p95 18.24
+  thirds distance  mean  4.50 p95 12.97 | mean 12.18 p95 28.83
+  nose offset      mean  0.44 p95  1.36 | mean  1.73 p95  3.17
+separation on held-out clips, change over 6 frames, eyes open, crosshair threshold 0.07 from training
+  eyes moved  precision  62 % recall  75 % (n=53)
+  head turned precision  33 % recall  29 % (n=14)
+  only eyes   precision  63 % recall  77 % (n=48)
+  only head   precision   0 % recall   0 % (n=9)
+supplement, 18 clips, leave-one-clip-out: yaw error (deg) after 4 frames by starting yaw
+  |yaw|  0- 5 (n=3178): hold mean  0.46 | corner distance mean  3.56 | nose offset mean  0.33
+  |yaw|  5-15 (n= 868): hold mean  1.06 | corner distance mean  4.20 | nose offset mean  0.59
+  |yaw| 15-30 (n= 210): hold mean  3.42 | corner distance mean  3.49 | nose offset mean  0.92
+  |yaw| 30-90 (n=  10): hold mean 45.81 | corner distance mean 23.10 | nose offset mean  8.63
+clear cases over 6 frames; crosshair > 0.07 means eyes, nose-offset yaw > 5 deg means head
+  eyes only  n=  52 -> eyes only  98 % | head only   0 % | both   2 % | neither   0 %
+  head only  n=   5 -> eyes only   0 % | head only  60 % | both  40 % | neither   0 %
+  both       n=  38 -> eyes only   0 % | head only   0 % | both 100 % | neither   0 %
+  neither    n=2951 -> eyes only   0 % | head only   0 % | both   0 % | neither 100 %

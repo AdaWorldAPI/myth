@@ -1,0 +1,8 @@
+== stride 4, frames between inferences only
+ decoder MV      lam 0.1 | worst channel per frame: mean 0.0943 -> 0.0895, p95 0.325 -> 0.308 | brow 0.0173->0.0167, lid/eye 0.0199->0.0203, mouth/jaw 0.0054->0.0056 | clips improved 6/6
+ codec + LK6     lam 0.01 | worst channel per frame: mean 0.0943 -> 0.0836, p95 0.325 -> 0.259 | brow 0.0173->0.0170, lid/eye 0.0199->0.0217, mouth/jaw 0.0054->0.0059 | clips improved 6/6
+ true landmarks  lam 0.0001 | worst channel per frame: mean 0.0943 -> 0.0668, p95 0.325 -> 0.206 | brow 0.0173->0.0143, lid/eye 0.0199->0.0150, mouth/jaw 0.0054->0.0059 | clips improved 6/6
+== stride 8, frames between inferences only
+ decoder MV      lam 0.1 | worst channel per frame: mean 0.1543 -> 0.1416, p95 0.506 -> 0.446 | brow 0.0296->0.0272, lid/eye 0.0331->0.0326, mouth/jaw 0.0092->0.0093 | clips improved 6/6
+ codec + LK6     lam 0.0001 | worst channel per frame: mean 0.1543 -> 0.1293, p95 0.506 -> 0.387 | brow 0.0296->0.0276, lid/eye 0.0331->0.0339, mouth/jaw 0.0092->0.0096 | clips improved 6/6
+ true landmarks  lam 0.0001 | worst channel per frame: mean 0.1543 -> 0.1041, p95 0.506 -> 0.304 | brow 0.0296->0.0231, lid/eye 0.0331->0.0232, mouth/jaw 0.0092->0.0092 | clips improved 6/6

@@ -1,0 +1,13 @@
+== cc12af29 | frames 241 | MV velocity lookup build 13217251 ns/frame (incl. decode)
+   R=2 hold    | landmark error vs MediaPipe: median 0.46 p95 3.51 max 47.14 px
+   R=2 mv      | landmark error vs MediaPipe: median 0.54 p95 2.97 max 88.76 px | missing MV evidence at 0.1% of landmark lookups
+   R=2 mv+pred | landmark error vs MediaPipe: median 0.54 p95 2.97 max 88.76 px | missing MV evidence at 0.1% of landmark lookups
+   R=2 mv+median | landmark error vs MediaPipe: median 0.52 p95 2.77 max 56.74 px | missing MV evidence at 0.1% of landmark lookups
+   R=4 hold    | landmark error vs MediaPipe: median 0.95 p95 7.78 max 50.93 px
+   R=4 mv      | landmark error vs MediaPipe: median 1.20 p95 6.15 max 87.73 px | missing MV evidence at 0.2% of landmark lookups
+   R=4 mv+pred | landmark error vs MediaPipe: median 1.20 p95 6.17 max 88.05 px | missing MV evidence at 0.2% of landmark lookups
+   R=4 mv+median | landmark error vs MediaPipe: median 1.15 p95 5.81 max 62.34 px | missing MV evidence at 0.2% of landmark lookups
+   R=8 hold    | landmark error vs MediaPipe: median 2.35 p95 17.11 max 75.16 px
+   R=8 mv      | landmark error vs MediaPipe: median 2.33 p95 10.58 max 86.54 px | missing MV evidence at 1.3% of landmark lookups
+   R=8 mv+pred | landmark error vs MediaPipe: median 2.33 p95 10.53 max 86.88 px | missing MV evidence at 1.3% of landmark lookups
+   R=8 mv+median | landmark error vs MediaPipe: median 2.23 p95 10.14 max 63.42 px | missing MV evidence at 1.3% of landmark lookups

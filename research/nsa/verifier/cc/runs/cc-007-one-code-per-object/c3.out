@@ -1,0 +1,13 @@
+== 572fa68a
+  landmarks: 6 moving P-frames
+    zero             within 1 px  32.9% | residual median   1.32 p90    3.45 px
+    translation      within 1 px  61.6% | residual median   0.78 p90    2.51 px
+    similarity       within 1 px  63.1% | residual median   0.69 p90    2.32 px
+    affine           within 1 px  63.4% | residual median   0.68 p90    2.19 px
+    16 translations  within 1 px  74.8% | residual median   0.55 p90    1.87 px
+  mv: 14 moving P-frames
+    zero             within 1 px  35.0% | residual median   1.25 p90    2.00 px
+    translation      within 1 px  86.9% | residual median   0.41 p90    1.17 px
+    similarity       within 1 px  88.6% | residual median   0.37 p90    1.09 px
+    affine           within 1 px  88.9% | residual median   0.36 p90    1.07 px
+    16 translations  within 1 px  89.3% | residual median   0.33 p90    1.05 px

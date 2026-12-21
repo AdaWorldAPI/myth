@@ -1,0 +1,9 @@
+== 1616b74e | 9 MediaPipe blink events
+   HYBRID (MV default + per-landmark LK fallback, RMAX 8) | inferred  34/241  14% | blinks 8/9 | p95   3.76 max   38.25 px | LK patches 17.3/frame, refused 8.0%
+   stride R=2 + mv-median transport | inferred 121/241  50% | blinks 9/9 | p95   1.24 max   18.77 px
+   stride R=3 + mv-median transport | inferred  81/241  34% | blinks 8/9 | p95   1.86 max   23.86 px
+   stride R=4 + mv-median transport | inferred  61/241  25% | blinks 7/9 | p95   2.75 max   28.00 px
+   stride R=6 + mv-median transport | inferred  41/241  17% | blinks 4/9 | p95   3.21 max   26.85 px
+   stride R=8 + mv-median transport | inferred  31/241  13% | blinks 3/9 | p95   3.69 max   28.40 px
+   MV gate k=2 (RMAX 8, miss+disp floors) | inferred  41/241  17% | blinks 8/9 | p95   3.36 max   26.33 px
+   MV gate k=3 (RMAX 8, miss+disp floors) | inferred  32/241  13% | blinks 8/9 | p95   3.72 max   28.40 px
