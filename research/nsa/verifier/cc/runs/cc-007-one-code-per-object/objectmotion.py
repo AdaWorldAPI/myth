@@ -57,6 +57,9 @@ res = {s: {k: ([], []) for k in KINDS} for s in ("landmarks", "mv")}
 used = {"landmarks": 0, "mv": 0}
 
 
+present = np.isfinite(lm).all((1, 2)) & (np.abs(lm).sum((1, 2)) > 0)  # frames with a face
+
+
 def run(src, p, d, w):
     if len(p) < 12 or np.median(np.hypot(*d.T)) < 1.0:
         return
@@ -75,7 +78,7 @@ for i, fr in enumerate(c.decode(s)):
     if i >= len(lm):
         break
     t = int(fr.pict_type)
-    if t == 2:
+    if t == 2 and present[i] and present[prev]:
         run("landmarks", lm[prev], lm[i] - lm[prev], np.ones(478))
         sd = fr.side_data.get(MVT)
         if sd is not None:

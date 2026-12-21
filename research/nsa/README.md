@@ -78,6 +78,7 @@ Myth CC runs (`verifier/cc/`, same 8 clips by hash):
 | cc-005 | MV gate; MV + LK-fallback hybrid | gate: blink recall 5/8 clips; hybrid falsifier #2 **fired** (c6) |
 | cc-006 | decoder source harvest, pinned | corrects v6-012: `source` = L0/L1, H.264 per-MB QP is exported |
 | cc-007 | one motion code per object, real motion | 5/8 KILL, 0 PASS; useful as predictor + residual |
+| cc-008 | five expression / face-loss clips | MV gate misses one-sided expression like a stride does (15/25 vs 16/25) |
 
 **Clip labels** (cc, verified visually): v6-014 content labels fit only
 the blink and rotation clips; the other six are rotated by one file, and

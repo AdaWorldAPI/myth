@@ -110,6 +110,26 @@ if s is not None:
     events.append((s, N - 1))
 
 
+# One-sided expression events: |left - right| >= 0.2 in MediaPipe's blendshapes. Caught when a reused
+# or inferred frame inside the event shows the same side in Myth's needles.
+PAIRS = {"browDown": (1, 2), "browOuterUp": (4, 5), "eyeBlink": (9, 10), "mouthSmile": (44, 45)}
+EXPR = []
+
+
+def one_sided(src):
+    got = tot = 0
+    for l, r in PAIRS.values():
+        a = nd_mp[:, l].astype(int) - nd_mp[:, r]
+        b = nd_my[:, l].astype(int) - nd_my[:, r]
+        for sg in (1, -1):
+            on = sg * a >= 51
+            edge = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0]))
+            for x, y in zip(edge[::2], edge[1::2]):
+                tot += 1
+                got += any(sg * b[src[f]] >= 51 for f in range(x, y))
+    return f"{got}/{tot}"
+
+
 class Welford:
     def __init__(self):
         self.n, self.m, self.s = 0, 0.0, 0.0
@@ -159,6 +179,7 @@ def run(policy, k=None, R=None):
         errs.append(np.hypot(*(pos - mp[i]).T))
     e = np.concatenate(errs)
     caught = sum(any(blink_my[src[f]] for f in range(a, b + 1)) for a, b in events)
+    EXPR.append(one_sided(src))
     return inferred, float(np.quantile(e, .95)), float(e.max()), caught
 
 
@@ -253,15 +274,16 @@ def run_hybrid(k=2.0):
         prev = cur
     e = np.concatenate(errs)
     caught = sum(any(blink_my[src[f]] for f in range(a, b + 1)) for a, b in events)
+    EXPR.append(one_sided(src))
     return inferred, float(np.quantile(e, .95)), float(e.max()), caught, lk_calls, lk_refused
 
 
 print(f"== {clip.split('/')[-1][:8]} | {len(events)} MediaPipe blink events")
 n, p95, mx, cb, calls, ref_ = run_hybrid(2.0)
-print(f"   HYBRID (MV default + per-landmark LK fallback, RMAX {RMAX}) | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | p95 {p95:6.2f} max {mx:7.2f} px | LK patches {calls / N:.1f}/frame, refused {ref_ / max(calls, 1) * 100:.1f}%")
+print(f"   HYBRID (MV default + per-landmark LK fallback, RMAX {RMAX}) | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | one-sided {EXPR[-1]} | p95 {p95:6.2f} max {mx:7.2f} px | LK patches {calls / N:.1f}/frame, refused {ref_ / max(calls, 1) * 100:.1f}%")
 for R in (2, 3, 4, 6, 8):
     n, p95, mx, cb = run("stride", R=R)
-    print(f"   stride R={R} + mv-median transport | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | p95 {p95:6.2f} max {mx:7.2f} px")
+    print(f"   stride R={R} + mv-median transport | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | one-sided {EXPR[-1]} | p95 {p95:6.2f} max {mx:7.2f} px")
 for k in (2.0, 3.0):
     n, p95, mx, cb = run("gate", k=k)
-    print(f"   MV gate k={k:.0f} (RMAX {RMAX}, miss+disp floors) | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | p95 {p95:6.2f} max {mx:7.2f} px")
+    print(f"   MV gate k={k:.0f} (RMAX {RMAX}, miss+disp floors) | inferred {n:3}/{N} {n / N * 100:3.0f}% | blinks {cb}/{len(events)} | one-sided {EXPR[-1]} | p95 {p95:6.2f} max {mx:7.2f} px")
