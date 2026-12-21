@@ -1,0 +1,14 @@
+[package]
+name = "quack-reuse-lab"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+description = "LAB (NSA-02 W-quack-02): prepared resident perception over changing observations. One lowered+compiled Quack program (observed AND motion-needed AND valid-reference -> terminal per-region fold) is bound once and executed across 1/10/100/1_000/10_000 frames whose ONLY changes are runtime data (presence bits, motion-flag bits, evidence values). Measures binding ns vs execution ns, and byte-equality against the scalar oracle at every frame. Research only; no production API, owner, store or executor is added."
+
+[workspace]
+
+[dependencies]
+lance-graph-mask-risc = { path = "/tmp/lg-main/crates/lance-graph-mask-risc" }
+lance-graph-quack = { path = "/tmp/lg-main/crates/lance-graph-quack" }
+quack-mult-lab = { path = "/tmp/lg-main/crates/quack-mult-lab" }
