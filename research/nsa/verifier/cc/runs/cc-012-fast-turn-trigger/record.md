@@ -33,9 +33,9 @@ Re-infer after 8 frames, or when the misfit exceeds 0.015:
 | every 2 frames | 50.2 % | 6.0° | 6.7 px | 50.2 % |
 | **trigger, misfit > 0.015** | **24.5 %** | **2.0°** | **6.4 px** | **12.9 %** |
 
-- Same rate as "every 4 frames" on that clip, a sixth of the error, and no
-  extra inference on the 17 calm clips (rounded; the six held-out clips
-  included).
+- Same rate as "every 4 frames" on that clip, a sixth of the error, and one
+  extra inference in total on the 17 calm clips (none on the six held-out
+  clips).
 - Thresholds 0.01 to 0.03 all work (2.0–2.7° on fast frames), so the value is
   not delicate.
 - Calm clips keep the cc-011 quality: held-out yaw 0.34°, pitch 0.46°

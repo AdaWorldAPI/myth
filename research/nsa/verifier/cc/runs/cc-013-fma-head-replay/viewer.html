@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FMA-Kopf: Replay und Spiegel</title>
+<style>
+:root{color-scheme:dark;--bg:#1a1f21;--line:#343c3f;--ink:#ece6da;--mute:#a3a9a4;--act:#ff9147;--panel:#20272a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Avenir Next","Segoe UI",system-ui,sans-serif;height:100dvh;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr) 300px}
+#stage{position:relative;min-width:0;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.cap{position:absolute;top:16px;font-size:14px;color:var(--mute);transform:translateX(-50%);pointer-events:none;white-space:nowrap}
+aside{border-left:1px solid var(--line);padding:16px;overflow:auto;background:var(--panel)}
+h2{font-size:15px;font-weight:600;margin:0 0 8px}
+#side ul{list-style:none;margin:0 0 20px;padding:0;}
+#list{min-height:296px}
+#side li{margin-bottom:8px}
+#side span{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+#side small{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+#side i{display:block;height:4px;background:var(--act);border-radius:2px;margin-top:3px}
+label{display:flex;gap:8px;align-items:center;padding:4px 0;cursor:pointer}
+input{accent-color:var(--act)}
+footer{grid-column:1/-1;border-top:1px solid var(--line);padding:12px 16px;display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;background:var(--panel)}
+button,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 12px;min-height:36px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:#1a1f21;border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--act);outline-offset:2px}
+.seg{display:flex;gap:4px}
+#bar{position:relative;flex:1 1 260px;height:36px;cursor:pointer;touch-action:none}
+#bar svg{width:100%;height:100%;display:block}
+.note{color:var(--mute);font-size:13px;margin:16px 0 0}
+@media(max-width:800px){body{grid-template:minmax(0,1fr) auto auto/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line);max-height:30dvh}#list{min-height:0}}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c" aria-label="Anatomischer Kopf, mit Ziehen drehen"></canvas><div class="cap" id="capA"></div><div class="cap" id="capB"></div></div>
+<aside id="side">
+<h2>Aktive Muskeln</h2><ul id="list"></ul>
+<div id="inner" hidden><h2>Zustand aus den eigenen Muskeln</h2><ul id="emo"></ul><label><input type="checkbox" id="fb" checked>Zustand wirkt auf die Mimik zurück</label><p class="note" style="margin:4px 0 20px">Feste Regel nach der Facial-Feedback-Idee. Kein gelerntes Netz und kein Gefühl.</p></div>
+<h2>Sichtbar</h2><div id="layers"></div>
+<p class="note">Die Farbe zeigt, welche Muskeln zur sichtbaren Mimik passen. Gemessene Muskelkraft ist das nicht.</p>
+<p class="note">Anatomie: BodyParts3D, © The Database Center for Life Science. Adressen: FMA.</p>
+</aside>
+<footer>
+<button id="play">Pause</button>
+<select id="clip" aria-label="Clip"></select>
+<div class="seg" id="mode"></div>
+<div id="bar"><svg preserveAspectRatio="none" viewBox="0 0 241 36" aria-hidden="true"></svg></div>
+<div class="seg" id="src"></div>
+<span id="count" class="note" style="margin:0"></span>
+</footer>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+const D=JSON.parse(document.getElementById('data').textContent),$=i=>document.getElementById(i);
+const bin=(s,T)=>new T(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer);
+const q=bin(D.pos,Int16Array),N=q.length/3,B=Float32Array.from(q,v=>v/64),NR=bin(D.nrm,Int8Array),PT=bin(D.part,Uint8Array),IX=bin(D.tri,Uint32Array);
+const S=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};
+const EYE={left:[27.9,1526.9,156.8],right:[-28.9,1526.9,156.8]};   // eyeball centres, mm
+const TMJ=[0,1509,106],NECK=[0,1482,92];
+const parts=D.names.map((n,i)=>({n,i,kind:D.kind[i],side:/^left|of left/.test(n)?'left':/^right|of right/.test(n)?'right':''}));
+const chew=/masseter|temporalis|pterygoid/;
+parts.forEach(p=>p.group=p.kind=='bone'?'bone':/tarsal/.test(p.n)?'mimic':p.kind=='eye'?'eye':chew.test(p.n)?'chew':/sternocleido/.test(p.n)?'neck':'mimic');
+// ---- per-vertex weights ----
+const jaw=new Float32Array(N),neck=new Float32Array(N),lid=new Float32Array(N),eye=new Float32Array(N),soft=new Uint8Array(N);
+const Y0={};
+for(let v=0;v<N;v++){const p=PT[v],y=B[v*3+1];const r=Y0[p]||(Y0[p]=[1e9,-1e9]);r[0]=Math.min(r[0],y);r[1]=Math.max(r[1],y)}
+for(let v=0;v<N;v++){
+  const p=parts[PT[v]],n=p.n,x=B[v*3],y=B[v*3+1],z=B[v*3+2],[lo,hi]=Y0[p.i],up=(y-lo)/(hi-lo);
+  neck[v]=/vertebra|axis/.test(n)?0:/atlas/.test(n)?.7:/platysma|sternocleido/.test(n)?S(1405,1480,y):1;
+  if(n=='mandible'||/lower.*tooth/.test(n))jaw[v]=1;
+  else if(/masseter/.test(n))jaw[v]=1-S(.05,.95,up);
+  else if(/temporalis/.test(n))jaw[v]=1-S(0,.3,up);
+  else if(/pterygoid/.test(n))jaw[v]=.5*(1-S(0,1,up));
+  else if(p.group=='mimic'&&!/tarsal/.test(n))jaw[v]=1-S(1458,1484,y);
+  if(p.group=='mimic')soft[v]=1;
+  if(p.side&&(p.kind=='eye'||/palpebral/.test(n))){const c=EYE[p.side],dx=x-c[0],dy=y-c[1],dz=z-c[2];
+    const g=1-.85*S(2,13,dy);  // lid margin moves fully, the upper edge stays under the brow, so the lid stretches
+    if(/tarsal/.test(n))lid[v]=/upper/.test(n)?g:-.2;
+    else if(/palpebral/.test(n)){const w=1-S(9,19,Math.hypot(dx*.75,dy));lid[v]=dy>-1?w*g:-.2*w}
+    else if(/sclera|iris|lens/.test(n))eye[v]=1;
+    else if(!/levator/.test(n))eye[v]=S(-9,5,dz)}
+}
+// ---- soft-tissue handles: centre, displacement at full value (mm), radius, driver ----
+const I={bdL:1,bdR:2,bi:3,boL:4,boR:5,csL:7,csR:8,blL:9,blR:10,sqL:19,sqR:20,jo:25,jl:24,jr:26,diL:28,diR:29,frL:30,frR:31,fu:32,mL:33,mR:39,ldL:34,ldR:35,prL:36,prR:37,pu:38,shL:42,shU:43,smL:44,smR:45,stL:46,stR:47,uuL:48,uuR:49,noL:50,noR:51};
+const H=[];const both=(x,y,z,dx,dy,dz,r,f)=>{H.push([x,y,z,dx,dy,dz,r,b=>f(b,'L')],[-x,y,z,-dx,dy,dz,r,b=>f(b,'R')])};
+both(28,1470,168,5,8,-5,13,(b,s)=>b[I['sm'+s]]);both(28,1470,168,-1,-7,0,12,(b,s)=>b[I['fr'+s]]);
+both(28,1470,168,7,0,-3,12,(b,s)=>b[I['st'+s]]+.4*b[I['di'+s]]);both(24,1470,172,-8,0,6,12,(b,s)=>b[I.pu]+.5*b[I.fu]);
+both(10,1549,180,0,7,0,14,b=>b[I.bi]);both(36,1549,168,0,7,0,15,(b,s)=>b[I['bo'+s]]);
+both(16,1546,178,-4,-6,1,14,(b,s)=>b[I['bd'+s]]);both(12,1486,182,0,6,1,10,(b,s)=>b[I['uu'+s]]+.6*b[I['no'+s]]);
+both(10,1455,178,0,-6,1,11,(b,s)=>b[I['ld'+s]]);both(32,1505,168,0,5,1,13,(b,s)=>Math.max(b[I['cs'+s]],.6*b[I['sm'+s]]));
+both(12,1506,180,0,5,0,9,(b,s)=>b[I['no'+s]]);H.push([0,1447,176,0,5,1,12,b=>b[I.shL]],[0,1470,184,0,0,6,14,b=>b[I.pu]+b[I.fu]]);
+H.push([0,1470,176,7,0,0,24,b=>b[I.mL]-b[I.mR]]);
+const HW=H.map(h=>{const a=[],w=[];for(let v=0;v<N;v++)if(soft[v]&&!/tarsal/.test(parts[PT[v]].n)){const d=((B[v*3]-h[0])**2+(B[v*3+1]-h[1])**2+((B[v*3+2]-h[2])*.6)**2)/(2*h[6]**2);if(d<3.6){a.push(v);w.push(Math.exp(-d))}}return[Uint32Array.from(a),Float32Array.from(w)]});
+// ---- blendshapes -> muscles ----
+const m=(b,p)=>{const n=p.n,s=p.side=='right'?'R':'L',g=k=>b[I[k+s]]||0,L=s=='L'?1:-1,mx=Math.max;
+  if(/frontalis/.test(n))return mx(b[I.bi],g('bo'));if(/corrugator/.test(n))return g('bd');if(/procerus/.test(n))return .8*g('bd');
+  if(/palpebral/.test(n))return g('bl');if(/orbital part/.test(n))return mx(g('sq'),g('cs'));
+  if(/zygomaticus major/.test(n))return g('sm');if(/zygomaticus minor/.test(n))return mx(g('uu'),.5*g('sm'));
+  if(/alaeque/.test(n))return g('no');if(/levator labii/.test(n))return g('uu');if(/levator anguli/.test(n))return .6*g('sm');
+  if(/nasalis/.test(n))return .7*g('no');if(/risorius/.test(n))return mx(g('st'),.5*g('di'));if(/buccinator/.test(n))return mx(g('di'),g('pr'));
+  if(/depressor anguli/.test(n))return g('fr');if(/depressor labii/.test(n))return g('ld');if(/mentalis/.test(n))return b[I.shL];
+  if(/orbicularis oris/.test(n))return mx(b[I.pu],b[I.fu],.7*g('pr'),.7*b[I.prR]);if(/platysma/.test(n))return .5*g('st');
+  if(/lower head/.test(n))return b[I.jo];
+  if(/lateral rectus/.test(n))return mx(0,b.gx*L);if(/medial rectus/.test(n))return mx(0,-b.gx*L);
+  if(/superior rectus/.test(n))return mx(0,b.gy);if(/inferior rectus/.test(n))return mx(0,-b.gy);
+  if(/inferior oblique/.test(n))return .7*mx(0,b.gy);if(/superior oblique/.test(n))return .7*mx(0,-b.gy);
+  if(/levator palpebrae/.test(n))return mx(0,.5*(1-g('bl'))*mx(0,b.gy));return 0};
+// ---- track access ----
+const PAIR=D.names52.map((n,i)=>/Left$/.test(n)?D.names52.indexOf(n.replace(/Left$/,'Right')):/Right$/.test(n)?D.names52.indexOf(n.replace(/Right$/,'Left')):i);
+let T=D.tracks[0],mode=0,sparse=true,t=0,playing=true,view=[.35,.05,1.45];
+const lerp=(a,b,k)=>a+(b-a)*k;
+function at(f){f=Math.min(T.full.length-1,Math.max(0,f));const i=f|0,j=Math.min(i+1,T.full.length-1),k=f-i,P=sparse?T.sparse:T.full;
+  const e=j=>{if(!sparse)return T.bs[j];const h=T.held[j],prev=h?T.held[h-1]:0,w=Math.min(1,(j-h+1)/3);return T.bs[h].map((v,n)=>lerp(T.bs[prev][n],v,w))};
+  const a=e(i),c=e(j),b=a.map((v,n)=>lerp(v,c[n],k)/255);b.pose=P[i].map((v,n)=>lerp(v,P[j][n],k));gaze(b);return b}
+function gaze(b){b.gx=(b[15]+b[14]-b[13]-b[16])/2;b.gy=(b[17]+b[18]-b[11]-b[12])/2*(1-.8*Math.max(b[9],b[10]))}
+function mirror(b){const r=b.map((_,n)=>b[PAIR[n]]);r.pose=[-b.pose[0],b.pose[1],-b.pose[2]];r.gx=-b.gx;r.gy=b.gy;return r}
+// Mirror response: mirrored, 0.2 to 0.45 s late, softened, own blinks. With feedback on, the second head reads its OWN muscles,
+// a slow state follows them (time constant 1.2 s), and the state adds its own expression. Fixed table, nothing is learned here.
+const EMO=[ // name, muscles read (regex, weight), shapes the state adds
+ ['Freude',[[/zygomaticus major/,.7],[/orbital part/,.3]],{44:.8,45:.8,7:.5,8:.5}],
+ ['Trauer',[[/depressor anguli/,.6],[/corrugator/,.2],[/mentalis/,.2]],{30:.7,31:.7,3:.4,42:.3}],
+ ['Überraschung',[[/frontalis/,.6],[/lower head/,.4]],{3:.7,4:.6,5:.6,25:.35}],
+ ['Ärger',[[/corrugator/,.5],[/procerus/,.3],[/orbicularis oris/,.2]],{1:.8,2:.8,36:.4,37:.4}],
+ ['Ekel',[[/alaeque/,.7],[/levator labii superioris$/,.3]],{50:.8,51:.8,48:.4,49:.4}]];
+const READ=EMO.map(e=>e[1].map(([x,w])=>{const g=parts.filter(p=>p.kind=='muscle'&&x.test(p.n));if(!g.length)throw 'no muscle '+x;return[g,w]}));
+const feel=b=>READ.map(r=>r.reduce((a,[g,w])=>a+w*g.reduce((c,p)=>c+Math.min(1,m(b,p)),0)/g.length,0));
+let feedback=true,cache=null;
+function sim(){const n=T.full.length,X=[],Z=[];let z=EMO.map(()=>0);
+  for(let f=0;f<n;f++){const r=new Array(52).fill(0);r.pose=[0,0,0];
+    for(let k=0;k<7;k++){const b=mirror(at(f-5-k));for(let i=0;i<52;i++)r[i]+=b[i]*.75/7;b.pose.forEach((v,i)=>r.pose[i]+=v*.6/7)}
+    if(feedback)EMO.forEach((e,k)=>{for(const i in e[2])r[i]+=(1-r[i])*.6*e[2][i]*z[k]});
+    const e=feel(r);z=z.map((v,k)=>v+(e[k]-v)/29);
+    const c=(f+30)%83,bl=c<7?Math.sin(c/7*Math.PI):0;r[9]=r[10]=bl;r.gx=Math.max(-1,Math.min(1,-r.pose[0]/30));r.gy=Math.max(-1,Math.min(1,-r.pose[1]/25));X.push(r);Z.push(z)}
+  return{X,Z}}
+function react(f){cache=cache||sim();return cache.X[Math.min(cache.X.length-1,f|0)]}
+// ---- deform ----
+function deform(b,out){
+  out.set(B);
+  H.forEach((h,k)=>{const a=Math.min(1.2,h[7](b));if(Math.abs(a)<.01)return;const[ix,w]=HW[k];for(let j=0;j<ix.length;j++){const o=ix[j]*3,s=a*w[j];out[o]+=h[3]*s;out[o+1]+=h[4]*s;out[o+2]+=h[5]*s}});
+  const ja=b[I.jo]*.36,jx=(b[I.jl]-b[I.jr])*5;
+  const bl={left:Math.min(1,b[9]+.15*Math.max(0,-b.gy)),right:Math.min(1,b[10]+.15*Math.max(0,-b.gy))};
+  const gx=b.gx*.5,gy=b.gy*.42,cx=Math.cos(gx),sx=Math.sin(gx);
+  for(let v=0;v<N;v++){const o=v*3;
+    if(jaw[v]){const a=ja*jaw[v],c=Math.cos(a),s=Math.sin(a),y=out[o+1]-TMJ[1],z=out[o+2]-TMJ[2];out[o]+=jx*jaw[v];out[o+1]=TMJ[1]+y*c-z*s;out[o+2]=TMJ[2]+z*c+y*s}
+    if(lid[v]){const sd=parts[PT[v]].side,c0=EYE[sd],a=bl[sd]*lid[v]*.74,c=Math.cos(a),s=Math.sin(a),y=out[o+1]-c0[1],z=out[o+2]-c0[2];out[o+1]=c0[1]+y*c-z*s;out[o+2]=c0[2]+z*c+y*s}
+    if(eye[v]){const c0=EYE[parts[PT[v]].side],w=eye[v],x=out[o]-c0[0],y=out[o+1]-c0[1],z=out[o+2]-c0[2],c=Math.cos(gy),s=Math.sin(gy),y1=y*c+z*s,z1=z*c-y*s;
+      out[o]+=w*(x*cx+z1*sx-x);out[o+1]+=w*(y1-y);out[o+2]+=w*(z1*cx-x*sx-z)}
+  }}
+// ---- WebGL ----
+const cv=$('c'),gl=cv.getContext('webgl2',{antialias:true});
+if(!gl)$('capA').textContent='Dieser Browser unterstützt kein WebGL2.';
+const VS=`#version 300 es
+in vec3 p;in vec3 n;in float w;in float k;uniform mat4 V;uniform mat3 R;uniform vec3 C;uniform vec4 A[32];uniform vec4 K[128];out vec3 nn;out vec3 col;out float a;
+void main(){int i=int(k+.5);a=A[i/4][i%4];vec3 q=mix(p,R*(p-C)+C,w);nn=mix(n,R*n,w);vec4 c=K[i];col=c.rgb;gl_Position=c.a<.5?vec4(2,2,2,1):V*vec4(q,1);}`;
+const FS=`#version 300 es
+precision highp float;in vec3 nn;in vec3 col;in float a;uniform mat3 Q;out vec4 o;
+void main(){vec3 n=normalize(Q*nn);n=n.z<0.?-n:n;float d=max(dot(n,normalize(vec3(-.45,.6,.7))),0.),r=max(dot(n,normalize(vec3(.8,.1,.35))),0.);
+vec3 c=mix(col,vec3(1.,.5,.2),clamp(a*1.15,0.,1.));o=vec4(c*(.3+.72*d+.22*r)+a*vec3(.22,.08,.0),1);}`;
+const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(x);return x};
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw gl.getProgramInfoLog(pr);gl.useProgram(pr);
+const U=n=>gl.getUniformLocation(pr,n),u={V:U('V'),R:U('R'),C:U('C'),A:U('A'),K:U('K'),Q:U('Q')};
+const buf=(name,data,size,type,norm,use)=>{const b=gl.createBuffer(),l=gl.getAttribLocation(pr,name);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,use||gl.STATIC_DRAW);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,size,type,norm,0,0);return b};
+const pos=new Float32Array(N*3),pb=buf('p',pos,3,gl.FLOAT,false,gl.DYNAMIC_DRAW);buf('n',NR,3,gl.BYTE,true);buf('w',neck,1,gl.FLOAT,false);buf('k',PT,1,gl.UNSIGNED_BYTE,false);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,IX,gl.STATIC_DRAW);gl.enable(gl.DEPTH_TEST);gl.clearColor(.102,.122,.129,1);
+const show={bone:true,chew:true,mimic:true,eye:true,neck:true};
+const colour=p=>/tooth/.test(p.n)?[.93,.91,.85]:/cartilage/.test(p.n)?[.72,.75,.74]:p.kind=='bone'?[.82,.76,.65]:/sclera/.test(p.n)?[.93,.92,.89]:/iris/.test(p.n)?[.25,.42,.46]:/lens/.test(p.n)?[.03,.03,.04]:/tarsal/.test(p.n)?[.74,.6,.55]:p.group=='chew'?[.47,.25,.25]:p.kind=='eye'?[.66,.36,.34]:[.6,.31,.29];
+const KC=new Float32Array(512);const paint=()=>{parts.forEach(p=>KC.set([...colour(p),show[p.group]?1:0],p.i*4));gl.uniform4fv(u.K,KC)};
+function rotHead([yaw,pitch,roll]){const d=Math.PI/180,a=yaw*d,b=pitch*d,r=-roll*d,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cr=Math.cos(r),sr=Math.sin(r);
+  const X=[1,0,0,0,cb,sb,0,-sb,cb],Yw=[ca,0,sa,0,1,0,-sa,0,ca],Z=[cr,-sr,0,sr,cr,0,0,0,1],mul=(A,B)=>{const C=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)C.push(A[i*3]*B[j]+A[i*3+1]*B[3+j]+A[i*3+2]*B[6+j]);return C};
+  const M=mul(Z,mul(Yw,X));return[M[0],M[3],M[6],M[1],M[4],M[7],M[2],M[5],M[8]]}
+function draw(b,x,y,w,h){
+  deform(b,pos);gl.bindBuffer(gl.ARRAY_BUFFER,pb);gl.bufferSubData(gl.ARRAY_BUFFER,0,pos);
+  const act=new Float32Array(128);parts.forEach(p=>{if(p.kind!='bone')act[p.i]=Math.max(0,Math.min(1,(m(b,p)-.06)/.75))});gl.uniform4fv(u.A,act);
+  gl.uniformMatrix3fv(u.R,false,rotHead(b.pose));gl.uniform3fv(u.C,NECK);
+  const[az,el]=view,ca=Math.cos(az),sa=Math.sin(az),ce=Math.cos(el),se=Math.sin(el),c=[0,1512,95],asp=w/h,dist=620,s=2.9*view[2]*Math.min(1,asp*1.15);
+  const r=[ca,0,-sa],U2=[-sa*se,ce,-ca*se],f=[sa*ce,se,ca*ce],dt=v=>v[0]*c[0]+v[1]*c[1]+v[2]*c[2],n=200,F=1100,a=(F+n)/(n-F),bb=2*F*n/(n-F);
+  gl.uniformMatrix4fv(u.V,false,[r[0]*s/asp,U2[0]*s,-f[0]*-1*a*1,-f[0],r[1]*s/asp,U2[1]*s,f[1]*a,-f[1],r[2]*s/asp,U2[2]*s,f[2]*a,-f[2],-dt(r)*s/asp,-dt(U2)*s,-(dt(f)+dist)*a+bb,dt(f)+dist]);
+  gl.uniformMatrix3fv(u.Q,false,[r[0],U2[0],f[0],r[1],U2[1],f[1],r[2],U2[2],f[2]]);
+  gl.viewport(x,y,w,h);gl.drawElements(gl.TRIANGLES,IX.length,gl.UNSIGNED_INT,0);return act}
+// ---- interface ----
+const de={'left ':'','right ':''};
+$('list').innerHTML='<li></li>'.repeat(8);
+function list(act){const g=parts.filter(p=>act[p.i]>.05&&show[p.group]).sort((a,b)=>act[b.i]-act[a.i]).slice(0,8);
+  [...$('list').children].forEach((li,k)=>{const p=g[k];li.style.visibility=p?'':'hidden';if(p)li.innerHTML=`<span>${p.n}<small>${D.fma[p.i]}</small></span><i style="width:${Math.round(act[p.i]*100)}%"></i>`})}
+[['mimic','Mimische Muskeln'],['chew','Kaumuskeln'],['eye','Augen und Augenmuskeln'],['neck','Halsmuskel'],['bone','Knochen und Zähne']].forEach(([k,n])=>{const l=document.createElement('label');l.innerHTML=`<input type="checkbox" checked>${n}`;l.firstChild.onchange=e=>{show[k]=e.target.checked;paint();dirty=true};$('layers').append(l)});
+const seg=(id,names,cur,set)=>{const e=$(id);names.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',i==cur);b.onclick=()=>{[...e.children].forEach(x=>x.setAttribute('aria-pressed',x==b));set(i);dirty=true};e.append(b)})};
+let dirty=true;
+seg('mode',['Replay','Spiegel','Spiegelreaktion'],0,i=>{mode=i});seg('src',['Sparsam','Jedes Bild'],0,i=>{sparse=i==0;ticks()});
+D.tracks.forEach((x,i)=>$('clip').add(new Option(x.name,i)));$('clip').onchange=e=>{T=D.tracks[e.target.value];t=0;ticks();dirty=true};
+function ticks(){cache=null;const n=T.full.length,f=sparse?T.fired:T.fired.map(()=>1);$('bar').firstChild.innerHTML=`<path d="${f.map((v,i)=>v?`M${i+.5} 12V24`:'').join('')}" stroke="#7d8884" stroke-width=".7"/><rect id="cur" width="1.2" height="36" fill="#ff9147"/>`;$('count').textContent=`${f.reduce((a,b)=>a+b)} von ${n} Bildern berechnet`}
+$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause':'Abspielen'};
+const seek=e=>{const r=$('bar').getBoundingClientRect();t=Math.max(0,Math.min(.999,(e.clientX-r.left)/r.width))*T.full.length;dirty=true};
+$('bar').onpointerdown=e=>{$('bar').setPointerCapture(e.pointerId);seek(e)};$('bar').onpointermove=e=>{if(e.buttons)seek(e)};
+cv.onpointerdown=e=>cv.setPointerCapture(e.pointerId);cv.onpointermove=e=>{if(e.buttons){view[0]-=e.movementX*.008;view[1]=Math.max(-1.3,Math.min(1.3,view[1]+e.movementY*.008));dirty=true}};
+cv.addEventListener('wheel',e=>{e.preventDefault();view[2]=Math.max(.6,Math.min(4,view[2]*Math.exp(-e.deltaY*.001)));dirty=true},{passive:false});
+let last=0;
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(.1,(now-last)/1000);last=now;if(playing){t=(t+dt*24)%T.full.length;dirty=true}
+  const r=$('stage').getBoundingClientRect(),k=Math.min(2,devicePixelRatio),w=Math.round(r.width*k),h=Math.round(r.height*k);if(cv.width!=w||cv.height!=h){cv.width=w;cv.height=h;dirty=true}
+  if(!dirty||!w||!h)return;dirty=false;gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const b=at(t);
+  $('inner').hidden=mode!=2;if(mode){const z=w>>1;draw(b,0,0,z,h);list(draw(mode==1?mirror(b):react(t),z,0,w-z,h));$('capA').textContent='Aufnahme';$('capB').textContent=mode==1?'Spiegel':'Reaktion';$('capA').style.left='25%';$('capB').style.left='75%'}
+  else{list(draw(b,0,0,w,h));$('capA').textContent=$('capB').textContent=''}
+  if(mode==2)cache.Z[Math.min(cache.Z.length-1,t|0)].forEach((v,k)=>$('emo').children[k].querySelector('i').style.width=Math.round(v*100)+'%');
+  const c=$('cur');if(c)c.setAttribute('x',t)}
+$('emo').innerHTML=EMO.map(e=>`<li><span>${e[0]}</span><i></i></li>`).join('');$('fb').onchange=e=>{feedback=e.target.checked;cache=null;dirty=true};
+paint();ticks();window.__sim=o=>{T=D.tracks[o.clip];feedback=o.fb;cache=null;const s=sim();cache=null;feedback=true;return[s.X.map(x=>[...x]),s.Z]};window.__set=(o)=>{if('clip'in o)T=D.tracks[o.clip];if('t'in o){t=o.t;playing=false}if('mode'in o)mode=o.mode;if('view'in o)view=o.view;ticks();dirty=true};requestAnimationFrame(frame);
+</script>
+</body>
+</html>
