@@ -34,6 +34,7 @@
   },
   "license_notes": {
     "tf_flame": "fork d4dab552 mirrors math sources as reference only; no code LICENSE file present; FLAME parameters require MPI sign-up license (flame.is.tue.mpg.de) - synthetic witnesses only, class F",
+    "tf_flame_mirror": "mirrored .py sources NOT published (no redistribution license in fork); replaced by pinned acquisition instructions in harvest/README.md; local mirror kept only in the preserved local repo",
     "yunet": "MIT per-model LICENSE (c) 2020 Shiqi Yu; artifact pinned by sha256, not committed",
     "bgz17_codec9_turbovec9": "never reinterpret codewords across contracts (2026-10-29 board discipline)"
   },
