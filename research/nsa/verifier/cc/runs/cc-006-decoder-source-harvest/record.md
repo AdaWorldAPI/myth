@@ -143,3 +143,9 @@ S = stock decoder export · M = requires a modified/instrumented decoder · I = 
 - "libde265 LGPL/GPL-2.1 dual?" Resolved: it is LGPL-3+.
 - `mpegpicture.c:180` was not checked: at master the motion-vector table allocation is at `mpegvideo.c:335-346`. **UNVERIFIED** at n6.1.1.
 - PyAV not exposing `flags`: **UNVERIFIED**, since I did not read PyAV's source.
+
+## Relation to the existing H.267 / H.268 plans (added after the harvest)
+The harvest did not consult these; they already existed in ndarray and lance-graph.
+- **H.267** (`ndarray/.claude/knowledge/pr-x12-h266-h267-standards-landscape.md`): not finalized (projected 2028), so there is no decoder to harvest. The harvest did not cover H.266/VVC decoder export beyond noting that YUView's VVdec path has no statistics code.
+- **H.268** is the internal codename for the PR-X12 scene codec, never an ITU designation (`pr-x12-h268-morton-wgpu-synergies.md`). Its motion is part of our own stream, so exported decoder vectors matter only for ingesting existing video.
+- cc-007 runs the sprite-replay plan's deferred independent-motion test.

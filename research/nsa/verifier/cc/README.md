@@ -51,6 +51,7 @@ Consequences for v6-014 / v6-015 (counts only; events were not matched):
 | cc-004 | landmark transport by decoder MVs (+ 16-NN screen-space median) | R=8 p95 25.9→4.6 px (c1), 22.5→3.7 px (c2); falsified on lighting (c3) |
 | cc-005 | MV escalation gate vs stride; MV-default + LK-fallback hybrid | gate wins blink recall on 5/8 clips; **hybrid falsifier fired**: c6 p95 67.1 px vs MV gate 38.4 / LK gate 10.2 |
 | cc-006 | decoder source harvest (FFmpeg, YUView, libde265, dav1d, Rust crates), pinned | stock MV export: no HEVC/VP9/AV1; H.264 `source` is the list index (L0/L1), not past/future; per-MB QP is exported via `venc_params` |
+| cc-007 | one motion code per object on real motion (deferred ndarray sprite-replay follow-up) | 5/8 clips KILL, 0 PASS: one 2-D code needs a residual, but cuts median displacement up to 12× |
 
 `motionprobe/` is the Rust probe for cc-001/002 (modes `GRID`, `GRID_RAW`
 for raw gray frames on stdin; path dependency on an ndarray checkout for
