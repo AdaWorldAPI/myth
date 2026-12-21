@@ -36,11 +36,43 @@ part: a short event between two inferences is missed or late.
   directions were checked against landmarks where the clip moves clearly
   (r 0.89 to 1.00).
 - **Mirror response:** a second head answers mirrored, 0.2–0.45 s late and
-  softened. It reads its own muscles into five slow states (time constant
-  1.2 s), and each state adds its own expression.
-- With the feedback on, the answering smile stays above 0.2 for 0.7 s
-  longer on one clip and 0.4 s longer on another. In a third it lasts to
-  the clip's end either way. The gains are bounded: no shape runs away.
+  softened (gain 0.6).
+- **Mutual:** the recording drives head A only up to its strongest state.
+  After that both heads see nothing but each other.
+
+## Mirror loop on QualiaI4_16D
+
+Seen face → mirrored muscles → own state → own expression → own muscles.
+Each head reads its own muscles into a slow state (time constant 1.2 s),
+packed as in lance-graph's `QualiaI4_16D`: 16 signed 4-bit axes in one u64.
+The packed word alone drives the added expression. Five expressions map to
+six axes (arousal, valence, tension, warmth, clarity, boundary) with the
+archetype values of lance-graph's `classification_distance`. The other ten
+axes stay 0 and are shown as not measured; the type itself cannot tell the
+two apart.
+
+**The loop latches if the feedback is too strong.** Mutual mode, 100 s after
+the hand-over, the three clips with a clear smile:
+
+| feedback strength | packed i4 | same loop, floats |
+|---|---|---|
+| 0.30 (used) | ends, 3.8–4.7 s | ends, 3.9–4.0 s |
+| 0.35 | ends, 10.1–10.9 s | ends, 5.0–5.1 s |
+| 0.40 | **never ends** | ends, 6.4–6.6 s |
+| 0.50 | never ends | ends, 12.3–12.7 s |
+| 0.60 | never ends | **never ends** |
+
+Times are how long the answer stays above 0.1. Without feedback it is 1.4 s.
+Rounding to 4 bits holds small states up, so it lowers the safe limit from
+between 0.5 and 0.6 to between 0.35 and 0.4.
+
+- Largest answering shape 0.61 (own blinks excluded), no runaway.
+- With feedback the two states agree slightly better in one-way mode
+  (93.3–95.3 % against 91.3–94.3 % on the three smile clips).
+- The other two clips barely move the state; there is no emotion to mirror.
+- All five expressions, fed in synthetically, come back as the strongest
+  one after packing. The inputs use the same table, so this checks the
+  wiring, not emotion recognition. The real clips only contain smiles.
 
 ## Limits
 

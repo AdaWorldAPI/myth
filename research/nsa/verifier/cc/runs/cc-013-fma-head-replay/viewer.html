@@ -19,13 +19,16 @@ h2{font-size:15px;font-weight:600;margin:0 0 8px}
 #side span{display:flex;justify-content:space-between;gap:8px;font-size:13px}
 #side small{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
 #side i{display:block;height:4px;background:var(--act);border-radius:2px;margin-top:3px}
+.ax{display:block;position:relative;height:4px;margin-top:3px;background:linear-gradient(var(--mute),var(--mute)) 50% 0/1px 100% no-repeat var(--bg)}
+.ax s{position:absolute;top:0;height:4px;background:var(--ink)}.ax+.ax s{background:var(--act)}
+#side code{display:block;font:12px ui-monospace,Menlo,Consolas,monospace;color:var(--mute);margin-bottom:4px}
 label{display:flex;gap:8px;align-items:center;padding:4px 0;cursor:pointer}
 input{accent-color:var(--act)}
 footer{grid-column:1/-1;border-top:1px solid var(--line);padding:12px 16px;display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;background:var(--panel)}
 button,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 12px;min-height:36px;cursor:pointer}
 button[aria-pressed=true]{background:var(--ink);color:#1a1f21;border-color:var(--ink)}
 :focus-visible{outline:2px solid var(--act);outline-offset:2px}
-.seg{display:flex;gap:4px}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
 #bar{position:relative;flex:1 1 260px;height:36px;cursor:pointer;touch-action:none}
 #bar svg{width:100%;height:100%;display:block}
 .note{color:var(--mute);font-size:13px;margin:16px 0 0}
@@ -36,7 +39,7 @@ button[aria-pressed=true]{background:var(--ink);color:#1a1f21;border-color:var(-
 <div id="stage"><canvas id="c" aria-label="Anatomischer Kopf, mit Ziehen drehen"></canvas><div class="cap" id="capA"></div><div class="cap" id="capB"></div></div>
 <aside id="side">
 <h2>Aktive Muskeln</h2><ul id="list"></ul>
-<div id="inner" hidden><h2>Zustand aus den eigenen Muskeln</h2><ul id="emo"></ul><label><input type="checkbox" id="fb" checked>Zustand wirkt auf die Mimik zurück</label><p class="note" style="margin:4px 0 20px">Feste Regel nach der Facial-Feedback-Idee. Kein gelerntes Netz und kein Gefühl.</p></div>
+<div id="inner" hidden><h2>Zustand aus der Mimik</h2><code id="qA"></code><code id="qB"></code><ul id="emo"></ul><ul><li><span>Übereinstimmung<small id="resN"></small></span><i id="res"></i></li></ul><label><input type="checkbox" id="fb" checked>Eigener Zustand wirkt auf die Mimik zurück</label><p class="note" style="margin:4px 0 20px">Hell ist das Gegenüber, orange der reagierende Kopf. QualiaI4 hat 16 Achsen, sechs davon leitet eine feste Tabelle aus den Muskeln ab. Die anderen zehn sind nicht gemessen. Kein gelerntes Netz und kein Gefühl.</p></div>
 <h2>Sichtbar</h2><div id="layers"></div>
 <p class="note">Die Farbe zeigt, welche Muskeln zur sichtbaren Mimik passen. Gemessene Muskelkraft ist das nicht.</p>
 <p class="note">Anatomie: BodyParts3D, © The Database Center for Life Science. Adressen: FMA.</p>
@@ -114,25 +117,40 @@ function at(f){f=Math.min(T.full.length-1,Math.max(0,f));const i=f|0,j=Math.min(
   const a=e(i),c=e(j),b=a.map((v,n)=>lerp(v,c[n],k)/255);b.pose=P[i].map((v,n)=>lerp(v,P[j][n],k));gaze(b);return b}
 function gaze(b){b.gx=(b[15]+b[14]-b[13]-b[16])/2;b.gy=(b[17]+b[18]-b[11]-b[12])/2*(1-.8*Math.max(b[9],b[10]))}
 function mirror(b){const r=b.map((_,n)=>b[PAIR[n]]);r.pose=[-b.pose[0],b.pose[1],-b.pose[2]];r.gx=-b.gx;r.gy=b.gy;return r}
-// Mirror response: mirrored, 0.2 to 0.45 s late, softened, own blinks. With feedback on, the second head reads its OWN muscles,
-// a slow state follows them (time constant 1.2 s), and the state adds its own expression. Fixed table, nothing is learned here.
-const EMO=[ // name, muscles read (regex, weight), shapes the state adds
- ['Freude',[[/zygomaticus major/,.7],[/orbital part/,.3]],{44:.8,45:.8,7:.5,8:.5}],
- ['Trauer',[[/depressor anguli/,.6],[/corrugator/,.2],[/mentalis/,.2]],{30:.7,31:.7,3:.4,42:.3}],
- ['Überraschung',[[/frontalis/,.6],[/lower head/,.4]],{3:.7,4:.6,5:.6,25:.35}],
- ['Ärger',[[/corrugator/,.5],[/procerus/,.3],[/orbicularis oris/,.2]],{1:.8,2:.8,36:.4,37:.4}],
- ['Ekel',[[/alaeque/,.7],[/levator labii superioris$/,.3]],{50:.8,51:.8,48:.4,49:.4}]];
+// Mirror loop. Each head reads its OWN muscles into a slow state (time constant 1.2 s), packed as QualiaI4_16D: 16 signed 4-bit axes
+// in one u64. The packed word alone drives the expression the state adds, so the loop really closes through it. Fixed tables, nothing is learned.
+const EMO=[ // name, muscles read (regex, weight), shapes the state adds, archetype on AXES (lance-graph classification_distance)
+ ['Freude',[[/zygomaticus major/,.7],[/orbital part/,.3]],{44:.8,45:.8,7:.5,8:.5},[.7,.8,.1,.9,.8,.2]],
+ ['Trauer',[[/depressor anguli/,.6],[/corrugator/,.2],[/mentalis/,.2]],{30:.7,31:.7,3:.4,42:.3},[.2,-.7,.3,.6,.2,.3]],
+ ['Überraschung',[[/frontalis/,.6],[/lower head/,.4]],{3:.7,4:.6,5:.6,25:.35},[.3,.1,.5,.3,.1,.9]],
+ ['Ärger',[[/corrugator/,.5],[/procerus/,.3],[/orbicularis oris/,.2]],{1:.8,2:.8,36:.4,37:.4},[.8,-.6,.7,.2,.4,.6]],
+ ['Ekel',[[/alaeque/,.7],[/levator labii superioris$/,.3]],{50:.8,51:.8,48:.4,49:.4},[.1,-.2,.1,.2,.6,.4]]];
+const AXES=['Erregung','Valenz','Spannung','Wärme','Klarheit','Grenze'];   // QualiaI4 lanes 0 to 5; lanes 6 to 15 stay 0 and count as not measured
+const pack=z=>z.reduce((q,v,d)=>{const i=Math.max(-8,Math.min(7,Math.sign(v)*Math.round(Math.abs(v)*(v<0?8:7))));return q|BigInt(i&15)<<BigInt(4*d)},0n);
+const lane=(q,d)=>Number(BigInt.asIntN(4,q>>BigInt(4*d))),unpack=q=>AXES.map((_,d)=>{const i=lane(q,d);return i/(i<0?8:7)});
+const GR=EMO.map(a=>EMO.map(b=>a[3].reduce((s,v,d)=>s+v*b[3][d],0)));
+function decode(s){const w=EMO.map(()=>0),c=EMO.map(e=>e[3].reduce((a,v,d)=>a+v*s[d],0));   // nearest non-negative mix of the archetypes
+  for(let n=0;n<40;n++)for(let k=0;k<w.length;k++)w[k]=Math.max(0,w[k]+(c[k]-GR[k].reduce((a,g,j)=>a+g*w[j],0))/GR[k][k]);return w}
 const READ=EMO.map(e=>e[1].map(([x,w])=>{const g=parts.filter(p=>p.kind=='muscle'&&x.test(p.n));if(!g.length)throw 'no muscle '+x;return[g,w]}));
 const feel=b=>READ.map(r=>r.reduce((a,[g,w])=>a+w*g.reduce((c,p)=>c+Math.min(1,m(b,p)),0)/g.length,0));
-let feedback=true,cache=null;
-function sim(){const n=T.full.length,X=[],Z=[];let z=EMO.map(()=>0);
-  for(let f=0;f<n;f++){const r=new Array(52).fill(0);r.pose=[0,0,0];
-    for(let k=0;k<7;k++){const b=mirror(at(f-5-k));for(let i=0;i<52;i++)r[i]+=b[i]*.75/7;b.pose.forEach((v,i)=>r.pose[i]+=v*.6/7)}
-    if(feedback)EMO.forEach((e,k)=>{for(const i in e[2])r[i]+=(1-r[i])*.6*e[2][i]*z[k]});
-    const e=feel(r);z=z.map((v,k)=>v+(e[k]-v)/29);
-    const c=(f+30)%83,bl=c<7?Math.sin(c/7*Math.PI):0;r[9]=r[10]=bl;r.gx=Math.max(-1,Math.min(1,-r.pose[0]/30));r.gy=Math.max(-1,Math.min(1,-r.pose[1]/25));X.push(r);Z.push(z)}
-  return{X,Z}}
-function react(f){cache=cache||sim();return cache.X[Math.min(cache.X.length-1,f|0)]}
+let feedback=true,cache=null,GAIN=.6,BACK=.3,PACKED=true;   // two heads: from BACK .4 the i4 rounding latches the loop for good, unpacked it does so from .6
+const BACK0=BACK,copy=b=>{const r=[...b];r.pose=b.pose;r.gx=b.gx;r.gy=b.gy;return r};
+function head(phase){let z=AXES.map(()=>0),ex=EMO.map(()=>0),q=0n;return{
+  sense(r){const e=feel(r),n=Math.max(1,e.reduce((a,b)=>a+b));z=z.map((v,d)=>v+(EMO.reduce((a,m,k)=>a+e[k]*m[3][d],0)/n-v)/29);q=pack(z);return q},
+  answer(seen,f){const r=new Array(52).fill(0);r.pose=[0,0,0];   // seen(f) is the other face, 0.2 to 0.45 s ago
+    for(let k=0;k<7;k++){const b=mirror(seen(Math.max(0,f-5-k)));for(let i=0;i<52;i++)r[i]+=b[i]*GAIN/7;b.pose.forEach((v,i)=>r.pose[i]+=v*.6/7)}
+    if(feedback){const w=decode(PACKED?unpack(q):z);ex=ex.map((v,k)=>v+(w[k]-v)/5);EMO.forEach((e,k)=>{for(const i in e[2])r[i]+=(1-r[i])*BACK*e[2][i]*Math.min(1,ex[k])})}
+    const c=(f+phase)%83,bl=c<7?Math.sin(c/7*Math.PI):0;r[9]=r[10]=bl;r.gx=Math.max(-1,Math.min(1,-r.pose[0]/30));r.gy=Math.max(-1,Math.min(1,-r.pose[1]/25));return r}}}
+// A is the recording. In dialogue mode A is handed over at its strongest state and from then on both heads only see each other.
+const FREE=240;
+function sim(dialog,free=FREE){const n=T.full.length,a=head(61),b=head(30),X=[],Y=[],QA=[],QB=[];let h=n;
+  if(dialog){const p=head(0);let best=-1;for(let f=0;f<n;f++){const s=unpack(p.sense(at(f))).reduce((x,v)=>x+Math.abs(v),0);if(f>=24&&s>best)best=s,h=f}}
+  for(let f=0;f<(dialog?h+free:n);f++){let x=copy(at(Math.min(f,h)));
+    if(f>=h){const r=a.answer(g=>Y[g],f),k=Math.min(1,(f-h)/12);const o=x;x=r.map((v,i)=>lerp(o[i],v,k));x.pose=r.pose.map((v,i)=>lerp(o.pose[i],v,k));x.gx=lerp(o.gx,r.gx,k);x.gy=lerp(o.gy,r.gy,k)}
+    X.push(x);const y=b.answer(g=>X[g],f);Y.push(y);QA.push(a.sense(x));QB.push(b.sense(y))}
+  return{X,Y,QA,QB,h}}
+const loop=()=>cache=cache||sim(mode==3),agree=(p,q)=>{const a=unpack(p),b=unpack(q);return 1-a.reduce((s,v,d)=>s+Math.abs(v-b[d]),0)/AXES.length};
+const len=()=>mode==3?loop().X.length:T.full.length;
 // ---- deform ----
 function deform(b,out){
   out.set(B);
@@ -185,24 +203,26 @@ function list(act){const g=parts.filter(p=>act[p.i]>.05&&show[p.group]).sort((a,
 [['mimic','Mimische Muskeln'],['chew','Kaumuskeln'],['eye','Augen und Augenmuskeln'],['neck','Halsmuskel'],['bone','Knochen und Zähne']].forEach(([k,n])=>{const l=document.createElement('label');l.innerHTML=`<input type="checkbox" checked>${n}`;l.firstChild.onchange=e=>{show[k]=e.target.checked;paint();dirty=true};$('layers').append(l)});
 const seg=(id,names,cur,set)=>{const e=$(id);names.forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',i==cur);b.onclick=()=>{[...e.children].forEach(x=>x.setAttribute('aria-pressed',x==b));set(i);dirty=true};e.append(b)})};
 let dirty=true;
-seg('mode',['Replay','Spiegel','Spiegelreaktion'],0,i=>{mode=i});seg('src',['Sparsam','Jedes Bild'],0,i=>{sparse=i==0;ticks()});
+seg('mode',['Replay','Spiegel','Spiegelreaktion','Gegenseitig'],0,i=>{mode=i;ticks()});seg('src',['Sparsam','Jedes Bild'],0,i=>{sparse=i==0;ticks()});
 D.tracks.forEach((x,i)=>$('clip').add(new Option(x.name,i)));$('clip').onchange=e=>{T=D.tracks[e.target.value];t=0;ticks();dirty=true};
-function ticks(){cache=null;const n=T.full.length,f=sparse?T.fired:T.fired.map(()=>1);$('bar').firstChild.innerHTML=`<path d="${f.map((v,i)=>v?`M${i+.5} 12V24`:'').join('')}" stroke="#7d8884" stroke-width=".7"/><rect id="cur" width="1.2" height="36" fill="#ff9147"/>`;$('count').textContent=`${f.reduce((a,b)=>a+b)} von ${n} Bildern berechnet`}
+function ticks(){cache=null;const n=T.full.length,L=len();t=Math.min(t,L-1);$('bar').firstChild.setAttribute('viewBox',`0 0 ${L} 36`);const f=sparse?T.fired:T.fired.map(()=>1);$('bar').firstChild.innerHTML=`<path d="${f.map((v,i)=>v?`M${i+.5} 12V24`:'').join('')}" stroke="#7d8884" stroke-width=".7"/>${mode==3?`<path d="M${cache.h} 0V36" stroke="#ece6da" stroke-width="1"/>`:''}<rect id="cur" width="1.2" height="36" fill="#ff9147"/>`;$('count').textContent=mode==3?`Ab ${(cache.h/24).toFixed(1).replace('.',',')} s ohne Aufnahme`:`${f.reduce((a,b)=>a+b)} von ${n} Bildern berechnet`}
 $('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause':'Abspielen'};
-const seek=e=>{const r=$('bar').getBoundingClientRect();t=Math.max(0,Math.min(.999,(e.clientX-r.left)/r.width))*T.full.length;dirty=true};
+const seek=e=>{const r=$('bar').getBoundingClientRect();t=Math.max(0,Math.min(.999,(e.clientX-r.left)/r.width))*len();dirty=true};
 $('bar').onpointerdown=e=>{$('bar').setPointerCapture(e.pointerId);seek(e)};$('bar').onpointermove=e=>{if(e.buttons)seek(e)};
 cv.onpointerdown=e=>cv.setPointerCapture(e.pointerId);cv.onpointermove=e=>{if(e.buttons){view[0]-=e.movementX*.008;view[1]=Math.max(-1.3,Math.min(1.3,view[1]+e.movementY*.008));dirty=true}};
 cv.addEventListener('wheel',e=>{e.preventDefault();view[2]=Math.max(.6,Math.min(4,view[2]*Math.exp(-e.deltaY*.001)));dirty=true},{passive:false});
 let last=0;
-function frame(now){requestAnimationFrame(frame);const dt=Math.min(.1,(now-last)/1000);last=now;if(playing){t=(t+dt*24)%T.full.length;dirty=true}
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(.1,(now-last)/1000);last=now;if(playing){t=(t+dt*24)%len();dirty=true}
   const r=$('stage').getBoundingClientRect(),k=Math.min(2,devicePixelRatio),w=Math.round(r.width*k),h=Math.round(r.height*k);if(cv.width!=w||cv.height!=h){cv.width=w;cv.height=h;dirty=true}
-  if(!dirty||!w||!h)return;dirty=false;gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const b=at(t);
-  $('inner').hidden=mode!=2;if(mode){const z=w>>1;draw(b,0,0,z,h);list(draw(mode==1?mirror(b):react(t),z,0,w-z,h));$('capA').textContent='Aufnahme';$('capB').textContent=mode==1?'Spiegel':'Reaktion';$('capA').style.left='25%';$('capB').style.left='75%'}
+  if(!dirty||!w||!h)return;dirty=false;gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const lp=mode>1?loop():0,F=lp?Math.min(lp.X.length-1,t|0):0,b=mode==3?lp.X[F]:at(t);
+  $('inner').hidden=mode<2;if(mode){const z=w>>1;draw(b,0,0,z,h);list(draw(mode==1?mirror(b):lp.Y[F],z,0,w-z,h));$('capA').textContent=mode==3&&F>=lp.h?'Kopf A, ohne Aufnahme':'Aufnahme';$('capB').textContent=mode==1?'Spiegel':mode==3?'Kopf B':'Reaktion';$('capA').style.left='25%';$('capB').style.left='75%'}
   else{list(draw(b,0,0,w,h));$('capA').textContent=$('capB').textContent=''}
-  if(mode==2)cache.Z[Math.min(cache.Z.length-1,t|0)].forEach((v,k)=>$('emo').children[k].querySelector('i').style.width=Math.round(v*100)+'%');
+  if(lp){const p=lp.QA[F],q=lp.QB[F],hx=v=>'0x'+v.toString(16).toUpperCase().padStart(16,'0'),sg=i=>i>0?'+'+i:i<0?'−'+-i:'0',u=[unpack(p),unpack(q)];$('qA').textContent='Gegenüber '+hx(p);$('qB').textContent='Selbst    '+hx(q);
+    AXES.forEach((_,d)=>{const li=$('emo').children[d];li.querySelector('small').textContent=sg(lane(p,d))+' / '+sg(lane(q,d));li.querySelectorAll('s').forEach((e,k)=>{const v=u[k][d]*50;e.style.left=50+Math.min(0,v)+'%';e.style.width=Math.abs(v)+'%'})});
+    const g=agree(p,q);$('res').style.width=$('resN').textContent=Math.round(g*100)+'%'}
   const c=$('cur');if(c)c.setAttribute('x',t)}
-$('emo').innerHTML=EMO.map(e=>`<li><span>${e[0]}</span><i></i></li>`).join('');$('fb').onchange=e=>{feedback=e.target.checked;cache=null;dirty=true};
-paint();ticks();window.__sim=o=>{T=D.tracks[o.clip];feedback=o.fb;cache=null;const s=sim();cache=null;feedback=true;return[s.X.map(x=>[...x]),s.Z]};window.__set=(o)=>{if('clip'in o)T=D.tracks[o.clip];if('t'in o){t=o.t;playing=false}if('mode'in o)mode=o.mode;if('view'in o)view=o.view;ticks();dirty=true};requestAnimationFrame(frame);
+$('emo').innerHTML=AXES.map(e=>`<li><span>${e}<small></small></span><b class="ax"><s></s></b><b class="ax"><s></s></b></li>`).join('');$('fb').onchange=e=>{feedback=e.target.checked;ticks();dirty=true};
+paint();ticks();window.__sim=o=>{T=D.tracks[o.clip];feedback=o.fb;GAIN=o.gain||.6;BACK=o.back||BACK0;PACKED=o.packed!==false;const s=sim(o.dialog,o.free);feedback=true;GAIN=.6;BACK=BACK0;PACKED=true;return{X:s.X.map(x=>[...x]),Y:s.Y.map(x=>[...x]),A:s.QA.map(unpack),B:s.QB.map(unpack),h:s.h,hex:s.QB.map(q=>q.toString(16)),g:s.QA.map((q,i)=>agree(q,s.QB[i]))}};window.__i4=z=>{const q=pack(z);return[q.toString(16),unpack(q)]};window.__dec=s=>decode(s);window.__set=(o)=>{if('clip'in o)T=D.tracks[o.clip];if('t'in o){t=o.t;playing=false}if('mode'in o)mode=o.mode;if('view'in o)view=o.view;ticks();dirty=true};requestAnimationFrame(frame);
 </script>
 </body>
 </html>
