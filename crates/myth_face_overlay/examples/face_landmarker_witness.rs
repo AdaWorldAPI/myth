@@ -39,6 +39,14 @@
 //! by its pinned SHA-256; anything else is refused. Frames and models never
 //! leave the page. `?mirror=0` turns the selfie mirroring off.
 //!
+//! ## The mirrored head
+//!
+//! `?view=head` replaces the blendshape panel with a head that does what the
+//! person does ([`myth_face_overlay::avatar`]): the head pose moves all of it,
+//! the 52 scores move the face, and the panel shows the reality check, the
+//! same distances measured on the person and on the head. The page loads the
+//! head from `./avatar/ict-light.mfa` (ICT-FaceKit Light, MIT).
+//!
 //! ## Threads
 //!
 //! The same wasm module runs twice. In the page it owns the camera and the
@@ -292,8 +300,9 @@ mod web {
         Timestamp,
     };
     use myth_face_overlay::{
-        BlendshapeChannels, BrowserCamera, CameraOptions, FrameDisplay, FrameUpdate,
-        OverlayBuilder, OverlayLayout, OverlayScene, canvas_camera, rgba_to_rgb, wire,
+        Avatar, AvatarScene, BlendshapeChannels, BrowserCamera, CameraOptions, FaceOverlay,
+        FrameDisplay, FrameUpdate, OverlayBuilder, OverlayLayout, OverlayScene, beside,
+        canvas_camera, rgba_to_rgb, wire,
     };
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
@@ -305,6 +314,10 @@ mod web {
     const PICKER: &str = "model-files";
     /// The worker script, next to the page.
     const WORKER_SCRIPT: &str = "./worker.js";
+    /// The mirrored head, next to the page.
+    const AVATAR_FILE: &str = "./avatar/ict-light.mfa";
+    /// Text lines the panel shows above the head: turn, fit and four measures.
+    const AVATAR_LINES: usize = 7;
 
     /// A track older than this is dropped and the next frame re-detects
     /// (G3: explicit invalidation of stale faces, e.g. after the tab was
@@ -734,6 +747,10 @@ mod web {
         replies: Vec<Reply>,
         camera_line: String,
         models_line: String,
+        /// The head's file, once loaded.
+        avatar: Option<Vec<u8>>,
+        /// What the page says about the head; empty unless it was asked for.
+        avatar_line: String,
         changed: bool,
     }
 
@@ -762,7 +779,11 @@ mod web {
     }
 
     fn render_status(s: &Shared) {
-        let text = format!("Camera: {}\nModels: {}", s.camera_line, s.models_line);
+        let mut text = format!("Camera: {}\nModels: {}", s.camera_line, s.models_line);
+        if !s.avatar_line.is_empty() {
+            text.push_str("\nHead: ");
+            text.push_str(&s.avatar_line);
+        }
         if let Some(el) = element(STATUS) {
             el.set_text_content(Some(&text));
         }
@@ -842,6 +863,14 @@ mod web {
             .await
             .map_err(|e| format!("{url}: {}", js_message(&e)))?;
         Ok(Uint8Array::new(&buffer).to_vec())
+    }
+
+    async fn load_avatar(shared: SharedRef) {
+        update(&shared, |s| s.avatar_line = "loading…".into());
+        match fetch_bytes(AVATAR_FILE).await {
+            Ok(bytes) => update(&shared, |s| s.avatar = Some(bytes)),
+            Err(e) => update(&shared, |s| s.avatar_line = format!("not loaded. {e}")),
+        }
     }
 
     async fn models_from_url(shared: SharedRef, worker: web_sys::Worker, base: String) {
@@ -991,6 +1020,8 @@ mod web {
         display: Option<FrameDisplay>,
         overlay: Option<OverlayScene>,
         last: Option<FaceLandmarkerResult>,
+        /// The mirrored head, once loaded (`?view=head`).
+        avatar: Option<(Avatar, AvatarScene)>,
         in_flight: Option<InFlight>,
         /// The frame just shown, waiting for its presentation time.
         presenting: Option<Latency>,
@@ -1023,7 +1054,64 @@ mod web {
         .mirrored(mirror)
     }
 
+    /// The overlay of `result`; with the head, also its new face, pose and
+    /// place beside the person.
+    fn draw(
+        builder: &OverlayBuilder,
+        avatar: &mut Option<(Avatar, AvatarScene)>,
+        assets: &AssetServer,
+        result: &FaceLandmarkerResult,
+    ) -> FaceOverlay {
+        let Some((head, scene)) = avatar else {
+            return builder.build(result);
+        };
+        let (w, h) = (result.image_width, result.image_height);
+        let mut lines = Vec::with_capacity(AVATAR_LINES);
+        // Without a face the head keeps its last expression.
+        if let Some(face) = result.faces.first() {
+            let scores = face.blendshapes.as_ref().map_or(&[][..], |b| b.scores());
+            head.set_scores(scores);
+            if let Some(pose) = head.pose(&face.landmarks, w, h) {
+                let place = beside(
+                    &pose,
+                    &builder.display(w, h),
+                    builder.avatar_region(AVATAR_LINES),
+                );
+                scene.show(assets, builder.layout(), head, &pose, place);
+                let [yaw, pitch, roll] = pose.degrees();
+                lines.push(format!("TURN {yaw:+.0} NOD {pitch:+.0} TILT {roll:+.0}"));
+                lines.push(format!("POSE ERROR {:.1}%", 100.0 * pose.error));
+            }
+            if let Some(check) = head.check(&face.landmarks, w, h) {
+                lines.push("% OF EYE DISTANCE   YOU  HEAD".into());
+                for m in check {
+                    let (you, head) = (100.0 * m.person, 100.0 * m.head);
+                    lines.push(format!("{:<18}{you:>5.0} {head:>5.0}", m.name));
+                }
+            }
+        }
+        log::info!("WITNESS head {}", lines.join(" | "));
+        builder.build_avatar(result, &lines)
+    }
+
     impl WebWitness {
+        /// Put the loaded head into the scene.
+        fn install_avatar(&mut self, engine: &mut Engine, bytes: &[u8]) {
+            let line = match Avatar::new(bytes, &self.names) {
+                Ok(head) => {
+                    let Some(scene) = engine.scene_manager.active_scene_mut() else {
+                        return;
+                    };
+                    let mirror = self.builder.is_mirrored();
+                    let drawn = AvatarScene::spawn(scene, &engine.assets, &head, mirror);
+                    self.avatar = Some((head, drawn));
+                    "ready".to_owned()
+                }
+                Err(e) => e.to_string(),
+            };
+            update(&self.shared, |s| s.avatar_line = line);
+        }
+
         /// Poll on every display callback. A source frame observed while the
         /// one-request worker path is busy is explicitly counted as skipped.
         fn poll_camera(&mut self, camera: &mut BrowserCamera) {
@@ -1154,7 +1242,7 @@ mod web {
                     }
                 },
             }
-            let built = self.builder.build(&result);
+            let built = draw(&self.builder, &mut self.avatar, &engine.assets, &result);
             if let Some(overlay) = self.overlay.as_mut() {
                 overlay.replace(scene, &engine.assets, &built);
             } else {
@@ -1199,6 +1287,9 @@ mod web {
                     None
                 }
             };
+            if query("view").as_deref() == Some("head") {
+                spawn_local(load_avatar(shared.clone()));
+            }
             let mirror = query("mirror").as_deref() != Some("0");
             let size = window_size(window);
             let scene = engine.scene_manager.create_active();
@@ -1214,6 +1305,7 @@ mod web {
                 display: None,
                 overlay: None,
                 last: None,
+                avatar: None,
                 in_flight: None,
                 presenting: None,
                 next_id: 0,
@@ -1245,6 +1337,10 @@ mod web {
                 }
                 std::mem::take(&mut s.replies)
             };
+            let loaded = self.shared.borrow_mut().avatar.take();
+            if let Some(bytes) = loaded {
+                self.install_avatar(engine, &bytes);
+            }
 
             let size = window_size(window);
             if size != self.size
@@ -1256,7 +1352,8 @@ mod web {
                 scene.remove_node(self.camera_node);
                 self.camera_node = spawn_camera(scene, size);
                 if let (Some(overlay), Some(last)) = (self.overlay.as_mut(), self.last.as_ref()) {
-                    overlay.replace(scene, &engine.assets, &self.builder.build(last));
+                    let built = draw(&self.builder, &mut self.avatar, &engine.assets, last);
+                    overlay.replace(scene, &engine.assets, &built);
                 }
             }
 

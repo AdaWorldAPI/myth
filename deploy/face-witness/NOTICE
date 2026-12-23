@@ -13,3 +13,8 @@ They are Google's models, distributed under the Apache License 2.0
 
 The bundle's geometry metadata (geometry_pipeline_metadata_landmarks.binarypb)
 is not served here.
+
+The mirrored head (/?models=/models&view=head) is ../avatar/ict-light.mfa, made
+from USC ICT's ICT-FaceKit Light model by ../avatar/build.py, which lists every
+change. It is distributed under the MIT License, see
+../avatar/LICENSE-ICT-FaceKit.
