@@ -16,6 +16,8 @@
 //!    smoothing of face 0 when `num_faces == 1` ([`tracking`], [`smoothing`]).
 //! 4. **Blendshapes** (Blendshape V2): gather 146 landmarks as frame pixels,
 //!    infer, 52 named scores ([`blendshapes`]).
+//! 5. **Playback**: readings of some film frames, glided to any moment
+//!    ([`readings`]).
 //!
 //! # Configuration, not code
 //!
@@ -56,6 +58,7 @@ pub mod landmarks;
 #[cfg(feature = "lance-graph")]
 pub mod oracle;
 pub mod policy;
+pub mod readings;
 pub mod smoothing;
 pub mod stage;
 pub mod timing;
@@ -74,6 +77,7 @@ pub use landmarker::{
 };
 pub use landmarks::Landmark;
 pub use policy::{ExecutionPolicy, InputEncoding};
+pub use readings::{FaceMailbox, Moment, Reading};
 pub use stage::{
     NeuralStage, StageError, StageKind, StageSpec, StageTensor, TensorBinding, TensorData,
 };
