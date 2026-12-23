@@ -28,6 +28,9 @@
 //!   per layer, an orthographic canvas camera, and the frame as a textured
 //!   quad. Nothing needs storage buffers, compute, skinning, morph targets or
 //!   lighting, so it renders on WebGPU and on the WebGL2 downlevel tier alike.
+//! * [`avatar`] is a head that mirrors the face: head pose from the landmarks,
+//!   expression from the blendshapes, and a check of one against the other.
+//!   [`AvatarScene`] draws it in the panel's place.
 //! * [`display`] maps frame pixels to the displayed image quad
 //!   deterministically; mirroring is a display option only.
 //! * [`font`] is a 5×7 bitmap font drawn as quads, so text needs no egui and
@@ -53,6 +56,8 @@
 //!
 //! [`FaceLandmarkerResult`]: myth_face_landmarker::FaceLandmarkerResult
 
+pub mod avatar;
+pub mod avatar_scene;
 #[cfg(target_arch = "wasm32")]
 pub mod camera;
 pub mod display;
@@ -62,6 +67,8 @@ pub mod overlay;
 pub mod scene;
 pub mod wire;
 
+pub use avatar::{Avatar, AvatarError, AvatarPose, Measure, Placement};
+pub use avatar_scene::{AvatarScene, beside};
 #[cfg(target_arch = "wasm32")]
 pub use camera::{BrowserCamera, CameraError, CameraOptions, Facing};
 pub use display::{DisplayTransform, Rect};

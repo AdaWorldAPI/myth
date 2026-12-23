@@ -26,8 +26,8 @@ use common::browser::{dist, errors, install_logger, pixel, pixels, renderer};
 use myth_assets::AssetServer;
 use myth_face_landmarker::config::BlendshapesConfig;
 use myth_face_overlay::{
-    BlendshapeChannels, FaceOverlay, LayerKind, OverlayBuilder, OverlayLayout, OverlayScene,
-    OverlayStyle, canvas_camera, frame_texture,
+    Avatar, AvatarPose, AvatarScene, BlendshapeChannels, FaceOverlay, LayerKind, OverlayBuilder,
+    OverlayLayout, OverlayScene, OverlayStyle, Placement, canvas_camera, frame_texture,
 };
 use myth_render::RenderTier;
 use myth_render::Renderer;
@@ -78,14 +78,25 @@ async fn render(
     let tex = frame_texture(&assets, fw as u32, fh as u32, rgba);
     let spawned = OverlayScene::spawn(&mut scene, &assets, overlay, Some(tex));
     assert_ne!(spawned.nodes().len(), 0);
+    draw(renderer, &mut scene, &assets, w, h).await
+}
+
+/// Render `scene` on a `w × h` canvas and read it back.
+async fn draw(
+    renderer: &mut Renderer,
+    scene: &mut Scene,
+    assets: &AssetServer,
+    w: u32,
+    h: u32,
+) -> Vec<u8> {
     let (mut camera, _) = canvas_camera(w, h);
     for frame_count in 0..3 {
         scene.update_matrix_world();
         renderer
             .begin_frame(
-                &mut scene,
+                scene,
                 camera.extract_render_camera(),
-                &assets,
+                assets,
                 FrameTime {
                     frame_count,
                     ..Default::default()
@@ -243,6 +254,64 @@ async fn webgl2_renders_the_lost_state() {
     )
     .await;
     assert_overlay("WebGL2 lost", &o, &rgba, true);
+}
+
+/// The mirrored head is lit from outside, plain and in the selfie view, and
+/// closes the eye it is told to, on the side it belongs to.
+#[wasm_bindgen_test]
+async fn webgl2_renders_the_mirrored_head() {
+    install_logger();
+    let mut renderer = renderer(wgpu::Backends::GL, W, H)
+        .await
+        .expect("a WebGL2 adapter");
+    let channels = common::names();
+    let mut head = Avatar::new(include_bytes!("../web/avatar/ict-light.mfa"), &channels)
+        .expect("the shipped head");
+    let mut wink = vec![0.0; channels.len()];
+    wink[channels.iter().position(|c| c == "eyeBlinkLeft").unwrap()] = 1.0;
+    head.set_scores(&wink);
+    let layout = OverlayLayout::split(W, H, 0.4);
+    let pose = AvatarPose {
+        rotation: glam::Quat::IDENTITY,
+        scale: 10.0,
+        origin: [0.0, 0.0],
+        error: 0.0,
+    };
+    let before = errors();
+    for mirror in [false, true] {
+        let (assets, mut scene) = (AssetServer::new(), Scene::new());
+        let mut drawn = AvatarScene::spawn(&mut scene, &assets, &head, mirror);
+        let to = Placement {
+            scale: 10.0,
+            origin: [500.0, 200.0],
+            mirror,
+        };
+        drawn.show(&assets, &layout, &head, &pose, to);
+        let rgba = draw(&mut renderer, &mut scene, &assets, W, H).await;
+        // Canvas pixel of a point of the face, +x the subject's left.
+        let at = |x: f32, y: f32| {
+            let x = if mirror { -x } else { x };
+            pixel(
+                &rgba,
+                W,
+                (500.0 + 10.0 * x) as u32,
+                (200.0 - 10.0 * y) as u32,
+            )
+        };
+        let (forehead, left, right) = (at(0.0, 9.0), at(3.1, 3.6), at(-3.1, 3.6));
+        console_log!("head mirror {mirror}: {forehead:?} {left:?} {right:?}");
+        assert!(
+            forehead[0] > 90 && forehead[0] > forehead[2] + 20,
+            "{forehead:?}"
+        );
+        assert!(left[0] > 60 && left[0] > left[2] + 10, "lid: {left:?}");
+        assert!(right[0] <= right[2] + 10, "pupil or iris: {right:?}");
+        // Outside the head nothing is drawn.
+        assert!(dist(pixel(&rgba, W, 20, 20), [0, 0, 0]) <= 24);
+        drawn.remove(&mut scene);
+    }
+    let errors = errors() - before;
+    assert_eq!(errors, 0, "the head logged {errors} device errors");
 }
 
 #[cfg(feature = "witness-e2e")]

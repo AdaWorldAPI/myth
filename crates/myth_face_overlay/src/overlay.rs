@@ -259,7 +259,7 @@ pub struct FaceOverlay {
     pub layers: Vec<Layer>,
     pub faces: Vec<FaceGraphics>,
     pub status: WitnessStatus,
-    /// One row per configured channel, in model order.
+    /// One row per configured channel, in model order; none beside the head.
     pub blendshapes: Vec<BlendshapeRow>,
     pub channels: BlendshapeChannels,
 }
@@ -377,6 +377,8 @@ struct RowSlot {
 const STATUS_LINES: f32 = 14.0;
 /// Characters a status line may hold at the chosen size.
 const STATUS_CHARS: f32 = 44.0;
+/// Status lines kept above the mirrored head: lane, its meaning, state.
+const AVATAR_STATUS_LINES: usize = 3;
 /// Blendshape name column width in characters (longest name is 19).
 const NAME_CHARS: f32 = 20.0;
 /// Value column width in characters (`0.123`).
@@ -526,6 +528,27 @@ impl OverlayBuilder {
     /// The overlay of one result.
     #[must_use]
     pub fn build(&self, result: &FaceLandmarkerResult) -> FaceOverlay {
+        self.build_panel(result, None)
+    }
+
+    /// The overlay of one result with room for the mirrored head: the panel
+    /// shows the lane, the state and `lines`, and no blendshape rows.
+    #[must_use]
+    pub fn build_avatar(&self, result: &FaceLandmarkerResult, lines: &[String]) -> FaceOverlay {
+        self.build_panel(result, Some(lines))
+    }
+
+    /// The panel below `lines` text lines of [`Self::build_avatar`].
+    #[must_use]
+    pub fn avatar_region(&self, lines: usize) -> Rect {
+        let p = self.layout.panel;
+        // The lane name is drawn at double size.
+        let text = (AVATAR_STATUS_LINES + 1 + lines) as f32 * font::LINE * self.panel.status_cell;
+        let top = (self.panel.status_origin[1] + text).min(p.y + p.height / 2.0);
+        Rect::new(p.x, top, p.width, p.y + p.height - top)
+    }
+
+    fn build_panel(&self, result: &FaceLandmarkerResult, avatar: Option<&[String]>) -> FaceOverlay {
         let display = self.display(result.image_width, result.image_height);
         let mut q: Vec<Vec<Quad>> = vec![Vec::new(); LayerKind::ALL.len()];
         let push = |q: &mut Vec<Vec<Quad>>, k: LayerKind, quad: Quad| q[k.depth()].push(quad);
@@ -544,17 +567,58 @@ impl OverlayBuilder {
             .collect();
 
         let state = self.state(result);
-        let status = Self::status(result, state, &display);
+        let mut status = Self::status(result, state, &display);
+        if let Some(lines) = avatar {
+            status.lines.truncate(AVATAR_STATUS_LINES);
+            let lines = lines.iter().cloned().map(|l| (LayerKind::Text, l));
+            status.lines.extend(lines);
+            // A close face's ROI reaches past the image, across the head.
+            q[LayerKind::Roi.depth()].clear();
+        }
         self.draw_status(&status, &mut q);
+        let blendshapes = if avatar.is_some() {
+            Vec::new()
+        } else {
+            self.draw_scores(result, &status, &mut q)
+        };
+
+        let layers = LayerKind::ALL
+            .iter()
+            .zip(q)
+            .map(|(&kind, quads)| Layer {
+                kind,
+                color: self.style.color(kind),
+                quads,
+            })
+            .collect();
+        FaceOverlay {
+            layout: self.layout,
+            display,
+            layers,
+            faces,
+            status,
+            blendshapes,
+            channels: self.channels.clone(),
+        }
+    }
+
+    /// The presence bar and the blendshape rows.
+    fn draw_scores(
+        &self,
+        result: &FaceLandmarkerResult,
+        status: &WitnessStatus,
+        q: &mut Vec<Vec<Quad>>,
+    ) -> Vec<BlendshapeRow> {
+        let push = |q: &mut Vec<Vec<Quad>>, k: LayerKind, quad: Quad| q[k.depth()].push(quad);
 
         // Presence bar.
         let pt = self.panel.presence_track;
-        push(&mut q, LayerKind::BarTrack, rect_quad(rect_edges(pt)));
+        push(q, LayerKind::BarTrack, rect_quad(rect_edges(pt)));
         if let Some(p) = status.presence.filter(|p| p.is_finite()) {
             let w = pt.width * p.clamp(0.0, 1.0);
             if w > 0.0 {
                 push(
-                    &mut q,
+                    q,
                     LayerKind::PresenceBar,
                     rect_quad([pt.x, pt.y, pt.x + w, pt.y + pt.height]),
                 );
@@ -579,11 +643,7 @@ impl OverlayBuilder {
         let mut rows = Vec::with_capacity(self.panel.rows.len());
         for (i, slot) in self.panel.rows.iter().enumerate() {
             text.extend_from_slice(&slot.name);
-            push(
-                &mut q,
-                LayerKind::BarTrack,
-                rect_quad(rect_edges(slot.track)),
-            );
+            push(q, LayerKind::BarTrack, rect_quad(rect_edges(slot.track)));
             let score = scores.map(|s| s[i]);
             if let Some(s) = score {
                 let t = slot.track;
@@ -595,7 +655,7 @@ impl OverlayBuilder {
                     };
                 if w > 0.0 {
                     push(
-                        &mut q,
+                        q,
                         LayerKind::BlendshapeBars,
                         rect_quad([t.x, t.y, t.x + w, t.y + t.height]),
                     );
@@ -615,25 +675,7 @@ impl OverlayBuilder {
             });
         }
         q[LayerKind::Text.depth()].extend(text.into_iter().map(rect_quad));
-
-        let layers = LayerKind::ALL
-            .iter()
-            .zip(q)
-            .map(|(&kind, quads)| Layer {
-                kind,
-                color: self.style.color(kind),
-                quads,
-            })
-            .collect();
-        FaceOverlay {
-            layout: self.layout,
-            display,
-            layers,
-            faces,
-            status,
-            blendshapes: rows,
-            channels: self.channels.clone(),
-        }
+        rows
     }
 
     fn draw_face(&self, f: &Face, display: &DisplayTransform, q: &mut [Vec<Quad>]) -> FaceGraphics {

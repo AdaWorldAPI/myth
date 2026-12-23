@@ -7,11 +7,13 @@
 mod common;
 
 use common::{FRAME_H, FRAME_W, PRESENCE, ROI_ROTATION, score};
+use glam::Quat;
 use myth_face_landmarker::config::{BLENDSHAPE_NAMES, BlendshapesConfig};
 use myth_face_landmarker::topology::{self, MESH_LANDMARKS, MESH_WITH_IRIS_LANDMARKS};
 use myth_face_landmarker::{Blendshapes, ExecutionPolicy, RoiSource};
 use myth_face_overlay::{
-    BlendshapeChannels, FaceOverlay, LayerKind, OverlayBuilder, OverlayLayout, Rect, TrackingState,
+    AvatarPose, BlendshapeChannels, BlendshapeRow, FaceOverlay, LayerKind, OverlayBuilder,
+    OverlayLayout, Rect, TrackingState, beside,
 };
 
 const CANVAS_W: u32 = 1000;
@@ -319,4 +321,81 @@ fn mirroring_moves_pixels_and_relabels_nothing() {
     // image-left un-mirrored and image-right mirrored.
     assert!(p.iris_points[0][0] < p.iris_points[5][0]);
     assert!(m.iris_points[0][0] > m.iris_points[5][0]);
+}
+
+#[test]
+fn the_head_view_keeps_the_face_and_frees_the_panel() {
+    let b = builder();
+    let r = common::detected();
+    let lines = ["TURN +0".to_owned(), "POSE ERROR 1.6%".to_owned()];
+    let o = b.build_avatar(&r, &lines);
+    // Lane, evidence notice and state stay; then the given lines, nothing else.
+    let shown: Vec<&str> = o.status.lines.iter().map(|(_, l)| l.as_str()).collect();
+    assert_eq!(
+        shown,
+        [
+            "LANE: ORACLE",
+            "EVIDENCE, NOT PRODUCTION (EXO-630)",
+            "STATE: VALID",
+            "TURN +0",
+            "POSE ERROR 1.6%"
+        ]
+    );
+    assert_eq!(o.blendshapes, [] as [BlendshapeRow; 0]);
+    for k in [
+        LayerKind::BarTrack,
+        LayerKind::BlendshapeBars,
+        LayerKind::PresenceBar,
+        LayerKind::Roi,
+    ] {
+        assert_eq!(count(&o, k), 0, "{k:?}");
+    }
+    let plain = b.build(&r);
+    assert_eq!(o.faces, plain.faces, "the face is drawn as before");
+    // No text reaches the room for the head, and that room is most of the panel.
+    let room = b.avatar_region(lines.len());
+    for k in [LayerKind::Text, LayerKind::Lane, LayerKind::StateValid] {
+        for q in &o.layer(k).quads {
+            assert!(q.iter().all(|p| p[1] <= room.y), "{k:?} {q:?}");
+        }
+    }
+    assert!(count(&o, LayerKind::Text) > 0 && room.height > 0.7 * b.layout().panel.height);
+    assert_eq!(
+        (room.x, room.width),
+        (b.layout().panel.x, b.layout().panel.width)
+    );
+    assert!(b.avatar_region(2).y < b.avatar_region(7).y);
+}
+
+#[test]
+fn the_head_stands_beside_the_person_inside_its_room() {
+    let b = builder();
+    let (d, room) = (b.display(FRAME_W, FRAME_H), b.avatar_region(7));
+    let pose = |scale: f32, x: f32, y: f32| AvatarPose {
+        rotation: Quat::IDENTITY,
+        scale,
+        origin: [x, y],
+        error: 0.0,
+    };
+    let at = |scale, x, y| beside(&pose(scale, x, y), &d, room);
+    let middle = room.x + room.width / 2.0;
+    // A small face: same size, same height, same side of the middle.
+    let small = at(4.0, 320.0, 300.0);
+    assert!((small.scale - 4.0 * d.scale().0).abs() < 1e-4 && !small.mirror);
+    assert!(near(
+        small.origin,
+        [middle, d.map_normalized(0.0, 300.0 / 480.0)[1]]
+    ));
+    assert!(at(4.0, 400.0, 300.0).origin[0] > middle);
+    // A close face is held to what fits.
+    let close = at(400.0, 0.0, 0.0);
+    assert!(close.scale < small.scale * 100.0 && close.scale > small.scale);
+    // And no face pushes the head out of its room.
+    for (x, y) in [(-900.0, -900.0), (2000.0, 2000.0)] {
+        let p = at(4.0, x, y).origin;
+        assert!(p[0] > room.x + 30.0 && p[0] < room.x + room.width - 30.0);
+        assert!(p[1] > room.y + 30.0 && p[1] < room.y + room.height - 30.0);
+    }
+    let selfie = b.mirrored(true).display(FRAME_W, FRAME_H);
+    assert!(beside(&pose(4.0, 320.0, 240.0), &selfie, room).mirror);
 }
