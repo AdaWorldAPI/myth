@@ -44,7 +44,9 @@
 //! `?view=head` replaces the blendshape panel with a head that does what the
 //! person does ([`myth_face_overlay::avatar`]): the head pose moves all of it,
 //! the 52 scores move the face, and the panel shows the reality check, the
-//! same distances measured on the person and on the head. The page loads the
+//! same distances measured on the person and on the head, and where the person
+//! looks ([`myth_face_overlay::gaze`]). Faces differ in the height their eyes
+//! rest at, so look into the camera and tap once. The page loads the
 //! head from `./avatar/ict-light.mfa` (ICT-FaceKit Light, MIT).
 //!
 //! Every picture draws the head anew, gliding between the landmarker's results
@@ -306,7 +308,7 @@ mod web {
     };
     use myth_face_overlay::{
         Avatar, AvatarScene, BlendshapeChannels, BrowserCamera, CameraOptions, FaceOverlay,
-        FacePlayback, FrameDisplay, FrameUpdate, OverlayBuilder, OverlayLayout, OverlayScene,
+        FacePlayback, FrameDisplay, FrameUpdate, Gaze, OverlayBuilder, OverlayLayout, OverlayScene,
         beside, canvas_camera, rgba_to_rgb, wire,
     };
     use wasm_bindgen::closure::Closure;
@@ -321,8 +323,9 @@ mod web {
     const WORKER_SCRIPT: &str = "./worker.js";
     /// The mirrored head, next to the page.
     const AVATAR_FILE: &str = "./avatar/ict-light.mfa";
-    /// Text lines the panel shows above the head: turn, fit and four measures.
-    const AVATAR_LINES: usize = 7;
+    /// Text lines the panel shows above the head: turn, gaze, what to do,
+    /// fit and four measures.
+    const AVATAR_LINES: usize = 9;
 
     /// A track older than this is dropped and the next frame re-detects
     /// (G3: explicit invalidation of stale faces, e.g. after the tab was
@@ -765,6 +768,8 @@ mod web {
         avatar: Option<Vec<u8>>,
         /// What the page says about the head; empty unless it was asked for.
         avatar_line: String,
+        /// The page was tapped or clicked.
+        tapped: bool,
         changed: bool,
     }
 
@@ -954,6 +959,18 @@ mod web {
         on_change.forget();
     }
 
+    /// A tap says that the person looks into the camera now.
+    fn install_tap(shared: &SharedRef) {
+        let shared = shared.clone();
+        let on_tap = Closure::<dyn FnMut()>::new(move || shared.borrow_mut().tapped = true);
+        if let Some(window) = web_sys::window() {
+            let _ = window
+                .add_event_listener_with_callback("pointerdown", on_tap.as_ref().unchecked_ref());
+        }
+        // The page listens for its whole life.
+        on_tap.forget();
+    }
+
     /// Start the worker and route its messages into `shared`.
     fn start_worker(shared: &SharedRef) -> Result<web_sys::Worker, String> {
         let options = web_sys::WorkerOptions::new();
@@ -1036,6 +1053,7 @@ mod web {
         last: Option<FaceLandmarkerResult>,
         /// The mirrored head, once loaded (`?view=head`).
         avatar: Option<(Avatar, AvatarScene)>,
+        looks: Looks,
         /// The results, for the head to glide between.
         playback: FacePlayback<'static>,
         in_flight: Option<InFlight>,
@@ -1070,10 +1088,47 @@ mod web {
         .mirrored(mirror)
     }
 
+    /// Longest time without a readable gaze that can be a blink.
+    const BLINK_NS: u64 = 500_000_000;
+
+    /// Where the person looks.
+    #[derive(Default)]
+    struct Looks {
+        /// The person tapped, looking into the camera: the next gaze is it.
+        tapped: bool,
+        reference: Option<Gaze>,
+        into_camera: bool,
+        /// When the gaze was last readable.
+        seen_ns: u64,
+    }
+
+    impl Looks {
+        fn lines(&mut self, gaze: Option<Gaze>, now_ns: u64, lines: &mut Vec<String>) {
+            lines.push(if let Some(g) = gaze {
+                // A blink does not end a look; a lost face or a head turned away does.
+                self.into_camera &= now_ns.saturating_sub(self.seen_ns) <= BLINK_NS;
+                self.seen_ns = now_ns;
+                if std::mem::take(&mut self.tapped) {
+                    self.reference = Some(g);
+                }
+                let g = self.reference.map_or(g, |r| g.against(r));
+                self.into_camera = g.into_camera(self.into_camera);
+                let at = if self.into_camera { " CAMERA" } else { "" };
+                format!("LOOKS LEFT {:+.0} UP {:+.0}{at}", g.left, g.up)
+            } else {
+                "LOOKS: EYES NOT SEEN".into()
+            });
+            if self.reference.is_none() {
+                lines.push("LOOK INTO THE CAMERA AND TAP".into());
+            }
+        }
+    }
+
     /// The overlay of `result`; with the head, also what the two measure.
     fn draw(
         builder: &OverlayBuilder,
         avatar: &mut Option<(Avatar, AvatarScene)>,
+        looks: &mut Looks,
         result: &FaceLandmarkerResult,
     ) -> FaceOverlay {
         let Some((head, _)) = avatar else {
@@ -1087,6 +1142,8 @@ mod web {
             if let Some(pose) = head.pose(&face.landmarks, w, h) {
                 let [yaw, pitch, roll] = pose.degrees();
                 lines.push(format!("TURN {yaw:+.0} NOD {pitch:+.0} TILT {roll:+.0}"));
+                let gaze = Gaze::read(&face.landmarks, &pose, w, h);
+                looks.lines(gaze, result.timestamp.map_or(0, |t| t.ns()), &mut lines);
                 lines.push(format!("POSE ERROR {:.1}%", 100.0 * pose.error));
             }
             if let Some(check) = head.check(&face.landmarks, w, h) {
@@ -1278,7 +1335,7 @@ mod web {
                     }
                 },
             }
-            let built = draw(&self.builder, &mut self.avatar, &result);
+            let built = draw(&self.builder, &mut self.avatar, &mut self.looks, &result);
             if let Some(overlay) = self.overlay.as_mut() {
                 overlay.replace(scene, &engine.assets, &built);
             } else {
@@ -1325,6 +1382,7 @@ mod web {
             };
             if query("view").as_deref() == Some("head") {
                 spawn_local(load_avatar(shared.clone()));
+                install_tap(&shared);
             }
             let mirror = query("mirror").as_deref() != Some("0");
             let size = window_size(window);
@@ -1342,6 +1400,7 @@ mod web {
                 overlay: None,
                 last: None,
                 avatar: None,
+                looks: Looks::default(),
                 // Allocated once, for the page's whole life.
                 playback: FacePlayback::new(Box::leak(Box::default())),
                 in_flight: None,
@@ -1390,9 +1449,13 @@ mod web {
                 scene.remove_node(self.camera_node);
                 self.camera_node = spawn_camera(scene, size);
                 if let (Some(overlay), Some(last)) = (self.overlay.as_mut(), self.last.as_ref()) {
-                    let built = draw(&self.builder, &mut self.avatar, last);
+                    let built = draw(&self.builder, &mut self.avatar, &mut self.looks, last);
                     overlay.replace(scene, &engine.assets, &built);
                 }
+            }
+
+            if std::mem::take(&mut self.shared.borrow_mut().tapped) && self.running {
+                self.looks.tapped = true;
             }
 
             for reply in replies {

@@ -311,10 +311,10 @@ pub struct Measure {
 }
 
 /// A pair of points: their Multi-PIE numbers and their landmark numbers.
-type Pair = ([usize; 2], [usize; 2]);
+pub(crate) type Pair = ([usize; 2], [usize; 2]);
 
 /// The measured distances: the mean over a list of point pairs.
-const MEASURES: [(&str, &[Pair]); 4] = [
+pub(crate) const MEASURES: [(&str, &[Pair]); 4] = [
     ("MOUTH OPEN", &[([62, 66], [13, 14])]),
     ("MOUTH WIDTH", &[([48, 54], [61, 291])]),
     (
@@ -528,7 +528,7 @@ impl Avatar {
 
 /// A landmark in frame pixels with y up and z towards the camera. MediaPipe
 /// gives z on the scale of x, growing away from the camera.
-fn camera(l: &Landmark, width: usize, height: usize) -> Vec3 {
+pub(crate) fn camera(l: &Landmark, width: usize, height: usize) -> Vec3 {
     let (w, h) = (width as f32, height as f32);
     Vec3::new(l.x * w, -l.y * h, -l.z * w)
 }
