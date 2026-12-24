@@ -1,0 +1,37 @@
+[package]
+name = "myth_face_behaviour"
+description = "What the muscles of a face do to its skin: behaviours `myth/face :: 0xF8##` registered in lance-graph's DT64 and run through Quack and mask-risc."
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish = false
+
+[dependencies]
+# Optional like in myth_face_landmarker, and at the same revision: a default
+# Myth build never compiles them. OGAR's own crates bring a second copy of the
+# contract from lance-graph main; no type of it crosses into this crate.
+lance-graph-contract = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
+lance-graph-dt64 = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
+lance-graph-mask-risc = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
+lance-graph-quack = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
+lance-graph-r2il = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
+# The class `myth_face` (0x1A01): its fields and their order.
+ogar-vocab = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main", optional = true }
+
+[features]
+default = []
+lance-graph = [
+    "dep:lance-graph-contract",
+    "dep:lance-graph-dt64",
+    "dep:lance-graph-mask-risc",
+    "dep:lance-graph-quack",
+    "dep:lance-graph-r2il",
+    "dep:ogar-vocab",
+]
+
+[lints]
+workspace = true
