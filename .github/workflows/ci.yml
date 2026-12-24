@@ -225,6 +225,11 @@ jobs:
       - name: Check WASM with Meshopt Feature
         run: cargo check --target wasm32-unknown-unknown --features gltf-meshopt,parallel_animation,parallel_transforms
 
+      # The default checks never compile lance-graph, so nothing else notices
+      # when a new revision of it stops building for the browser.
+      - name: Check face behaviours on WASM
+        run: cargo check --locked -p face_behaviour --target wasm32-unknown-unknown --features lance-graph
+
       - name: Check Gaussian asset loaders on WASM
         if: inputs.release_candidate
         run: cargo check --locked -p myth_assets --target wasm32-unknown-unknown --no-default-features --features 3dgs-npz,3dgs-spz,3dgs-sog,http

@@ -14,11 +14,11 @@ publish = false
 # Optional like in myth_face_landmarker, and at the same revision: a default
 # Myth build never compiles them. OGAR's own crates bring a second copy of the
 # contract from lance-graph main; no type of it crosses into this crate.
-lance-graph-contract = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
-lance-graph-dt64 = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
-lance-graph-mask-risc = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
-lance-graph-quack = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
-lance-graph-r2il = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
+lance-graph-contract = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "efb7a8307b561168b4acc24afde416e819c72a05", optional = true }
+lance-graph-dt64 = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "efb7a8307b561168b4acc24afde416e819c72a05", optional = true }
+lance-graph-mask-risc = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "efb7a8307b561168b4acc24afde416e819c72a05", optional = true }
+lance-graph-quack = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "efb7a8307b561168b4acc24afde416e819c72a05", optional = true }
+lance-graph-r2il = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "efb7a8307b561168b4acc24afde416e819c72a05", optional = true }
 # The class `face` (0x0A05): its fields and their order.
 ogar-vocab = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main", optional = true }
 
