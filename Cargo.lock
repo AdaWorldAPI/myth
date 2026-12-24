@@ -1941,6 +1941,16 @@ dependencies = [
 [[package]]
 name = "lance-graph-contract"
 version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?branch=main#05ed565fd800e51eaf9ef2aeda24f346231d09d5"
+dependencies = [
+ "glob",
+ "serde",
+ "serde_yaml",
+]
+
+[[package]]
+name = "lance-graph-contract"
+version = "0.1.0"
 source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
 dependencies = [
  "glob",
@@ -1953,7 +1963,15 @@ name = "lance-graph-dt64"
 version = "0.1.0"
 source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
 dependencies = [
- "lance-graph-contract",
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+]
+
+[[package]]
+name = "lance-graph-mask-risc"
+version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+dependencies = [
+ "ndarray",
 ]
 
 [[package]]
@@ -1965,12 +1983,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "lance-graph-quack"
+version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+dependencies = [
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+ "lance-graph-mask-risc",
+]
+
+[[package]]
+name = "lance-graph-r2il"
+version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+dependencies = [
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+ "lance-graph-dt64",
+ "lance-graph-mask-risc",
+ "ogar-loco",
+ "ogar-r2il",
+]
+
+[[package]]
 name = "lance-graph-tflite"
 version = "0.0.0"
 source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
 dependencies = [
  "causal-edge",
- "lance-graph-contract",
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
  "lance-graph-dt64",
  "lance-graph-onnx",
  "ndarray",
@@ -2458,6 +2497,18 @@ dependencies = [
  "rustc-hash 2.1.2",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "myth_face_behaviour"
+version = "0.4.0"
+dependencies = [
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+ "lance-graph-dt64",
+ "lance-graph-mask-risc",
+ "lance-graph-quack",
+ "lance-graph-r2il",
+ "ogar-vocab",
 ]
 
 [[package]]
@@ -3153,6 +3204,27 @@ checksum = "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "ogar-loco"
+version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/OGAR?branch=main#c481e2aecf04a630c2cd0e44a9132b8acaf89519"
+dependencies = [
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?branch=main)",
+]
+
+[[package]]
+name = "ogar-r2il"
+version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/OGAR?branch=main#c481e2aecf04a630c2cd0e44a9132b8acaf89519"
+dependencies = [
+ "ogar-loco",
+]
+
+[[package]]
+name = "ogar-vocab"
+version = "0.1.0"
+source = "git+https://github.com/AdaWorldAPI/OGAR?branch=main#c481e2aecf04a630c2cd0e44a9132b8acaf89519"
 
 [[package]]
 name = "once_cell"
