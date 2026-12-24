@@ -31,6 +31,8 @@
 //! * [`avatar`] is a head that mirrors the face: head pose from the landmarks,
 //!   expression from the blendshapes, and a check of one against the other.
 //!   [`AvatarScene`] draws it in the panel's place.
+//! * [`playback`] is the face at the moment of a picture: it glides between the
+//!   landmarker's answers, which come less often than pictures.
 //! * [`display`] maps frame pixels to the displayed image quad
 //!   deterministically; mirroring is a display option only.
 //! * [`font`] is a 5×7 bitmap font drawn as quads, so text needs no egui and
@@ -64,6 +66,7 @@ pub mod display;
 pub mod font;
 pub mod frame_source;
 pub mod overlay;
+pub mod playback;
 pub mod scene;
 pub mod wire;
 
@@ -79,6 +82,7 @@ pub use overlay::{
     BlendshapeChannels, BlendshapeRow, FaceGraphics, FaceOverlay, Layer, LayerKind, OverlayBuilder,
     OverlayLayout, OverlayStyle, Quad, TrackingState, WitnessStatus,
 };
+pub use playback::FacePlayback;
 pub use scene::{
     FrameDisplay, FrameDisplayError, FrameUpdate, OverlayScene, canvas_camera, frame_texture,
 };

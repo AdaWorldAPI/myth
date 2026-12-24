@@ -47,6 +47,10 @@
 //! same distances measured on the person and on the head. The page loads the
 //! head from `./avatar/ict-light.mfa` (ICT-FaceKit Light, MIT).
 //!
+//! Every picture draws the head anew, gliding between the landmarker's results
+//! ([`myth_face_overlay::playback`]). For that it is drawn a little later than
+//! the camera image beside it; the numbers belong to that image.
+//!
 //! ## Threads
 //!
 //! The same wasm module runs twice. In the page it owns the camera and the
@@ -295,14 +299,15 @@ mod web {
     use js_sys::{Array, Object, Reflect, Uint8Array};
     use myth::prelude::*;
     use myth_face_landmarker::oracle::{DecodedModels, ModelSet};
+    use myth_face_landmarker::readings::Lease;
     use myth_face_landmarker::{
         ExecutionPolicy, FaceLandmarker, FaceLandmarkerConfig, FaceLandmarkerResult, RunningMode,
         Timestamp,
     };
     use myth_face_overlay::{
         Avatar, AvatarScene, BlendshapeChannels, BrowserCamera, CameraOptions, FaceOverlay,
-        FrameDisplay, FrameUpdate, OverlayBuilder, OverlayLayout, OverlayScene, beside,
-        canvas_camera, rgba_to_rgb, wire,
+        FacePlayback, FrameDisplay, FrameUpdate, OverlayBuilder, OverlayLayout, OverlayScene,
+        beside, canvas_camera, rgba_to_rgb, wire,
     };
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
@@ -554,6 +559,8 @@ mod web {
         /// posted to the worker.
         observed_ns: u64,
         sent_ns: u64,
+        /// Where the answer goes, for the head.
+        lease: Option<Lease<'static>>,
     }
 
     enum Reply {
@@ -616,6 +623,9 @@ mod web {
         skipped_busy: u64,
         worker_errors: u64,
         display_callbacks: u64,
+        /// Pictures in which the head moved, and how far behind it is drawn.
+        head_moves: u64,
+        head_delay_ns: u64,
         first_received_ns: Option<u64>,
         last_received_ns: u64,
         first_presented_ns: Option<u64>,
@@ -681,13 +691,15 @@ mod web {
 
         fn report(&self) {
             log::info!(
-                "WITNESS summary captured={} offered={} received={} presented={} skipped_busy={} worker_errors={} fresh_result_fps={:.3} result_presentation_fps={:.3} display_fps={:.3} sampled_js_heap_peak_bytes={}",
+                "WITNESS summary captured={} offered={} received={} presented={} skipped_busy={} worker_errors={} head_moves={} head_delay_ns={} fresh_result_fps={:.3} result_presentation_fps={:.3} display_fps={:.3} sampled_js_heap_peak_bytes={}",
                 self.captured,
                 self.offered,
                 self.received,
                 self.presented,
                 self.skipped_busy,
                 self.worker_errors,
+                self.head_moves,
+                self.head_delay_ns,
                 self.fresh_result_fps(),
                 self.result_presentation_fps(),
                 self.display_fps(),
@@ -710,6 +722,8 @@ mod web {
                 ("skipped_busy", self.skipped_busy),
                 ("worker_errors", self.worker_errors),
                 ("display_callbacks", self.display_callbacks),
+                ("head_moves", self.head_moves),
+                ("head_delay_ns", self.head_delay_ns),
             ] {
                 set(&m, name, &JsValue::from_f64(value as f64));
             }
@@ -1022,6 +1036,8 @@ mod web {
         last: Option<FaceLandmarkerResult>,
         /// The mirrored head, once loaded (`?view=head`).
         avatar: Option<(Avatar, AvatarScene)>,
+        /// The results, for the head to glide between.
+        playback: FacePlayback<'static>,
         in_flight: Option<InFlight>,
         /// The frame just shown, waiting for its presentation time.
         presenting: Option<Latency>,
@@ -1054,30 +1070,21 @@ mod web {
         .mirrored(mirror)
     }
 
-    /// The overlay of `result`; with the head, also its new face, pose and
-    /// place beside the person.
+    /// The overlay of `result`; with the head, also what the two measure.
     fn draw(
         builder: &OverlayBuilder,
         avatar: &mut Option<(Avatar, AvatarScene)>,
-        assets: &AssetServer,
         result: &FaceLandmarkerResult,
     ) -> FaceOverlay {
-        let Some((head, scene)) = avatar else {
+        let Some((head, _)) = avatar else {
             return builder.build(result);
         };
         let (w, h) = (result.image_width, result.image_height);
         let mut lines = Vec::with_capacity(AVATAR_LINES);
-        // Without a face the head keeps its last expression.
         if let Some(face) = result.faces.first() {
             let scores = face.blendshapes.as_ref().map_or(&[][..], |b| b.scores());
             head.set_scores(scores);
             if let Some(pose) = head.pose(&face.landmarks, w, h) {
-                let place = beside(
-                    &pose,
-                    &builder.display(w, h),
-                    builder.avatar_region(AVATAR_LINES),
-                );
-                scene.show(assets, builder.layout(), head, &pose, place);
                 let [yaw, pitch, roll] = pose.degrees();
                 lines.push(format!("TURN {yaw:+.0} NOD {pitch:+.0} TILT {roll:+.0}"));
                 lines.push(format!("POSE ERROR {:.1}%", 100.0 * pose.error));
@@ -1110,6 +1117,34 @@ mod web {
                 Err(e) => e.to_string(),
             };
             update(&self.shared, |s| s.avatar_line = line);
+        }
+
+        /// Move the head to where the face is at `now_ns`: its expression, its
+        /// pose and its place beside the person. `again` draws it even if it
+        /// has not moved. Without a face it keeps its last expression.
+        fn move_head(&mut self, assets: &AssetServer, now_ns: u64, again: bool) {
+            let (Some((head, scene)), Some(last)) = (self.avatar.as_mut(), self.last.as_ref())
+            else {
+                return;
+            };
+            let moved = self.playback.at(Timestamp::from_ns(now_ns)).is_some();
+            if !(moved || again) {
+                return;
+            }
+            let Some((landmarks, scores)) = self.playback.last_shown() else {
+                return;
+            };
+            let (w, h) = (last.image_width, last.image_height);
+            head.set_scores(scores);
+            if let Some(pose) = head.pose(landmarks, w, h) {
+                let place = beside(
+                    &pose,
+                    &self.builder.display(w, h),
+                    self.builder.avatar_region(AVATAR_LINES),
+                );
+                scene.show(assets, self.builder.layout(), head, &pose, place);
+                self.metrics.head_moves += u64::from(moved);
+            }
         }
 
         /// Poll on every display callback. A source frame observed while the
@@ -1168,6 +1203,7 @@ mod web {
                 height,
                 observed_ns: timestamp.ns(),
                 sent_ns: page_now_ns(),
+                lease: self.playback.lend(timestamp),
             });
         }
 
@@ -1242,7 +1278,7 @@ mod web {
                     }
                 },
             }
-            let built = draw(&self.builder, &mut self.avatar, &engine.assets, &result);
+            let built = draw(&self.builder, &mut self.avatar, &result);
             if let Some(overlay) = self.overlay.as_mut() {
                 overlay.replace(scene, &engine.assets, &built);
             } else {
@@ -1306,6 +1342,8 @@ mod web {
                 overlay: None,
                 last: None,
                 avatar: None,
+                // Allocated once, for the page's whole life.
+                playback: FacePlayback::new(Box::leak(Box::default())),
                 in_flight: None,
                 presenting: None,
                 next_id: 0,
@@ -1338,21 +1376,21 @@ mod web {
                 std::mem::take(&mut s.replies)
             };
             let loaded = self.shared.borrow_mut().avatar.take();
+            let installed = loaded.is_some();
             if let Some(bytes) = loaded {
                 self.install_avatar(engine, &bytes);
             }
 
             let size = window_size(window);
-            if size != self.size
-                && let Some(scene) = engine.scene_manager.active_scene_mut()
-            {
+            let resized = size != self.size;
+            if resized && let Some(scene) = engine.scene_manager.active_scene_mut() {
                 // Presentation only: re-lay out for the new canvas.
                 self.size = size;
                 self.builder = builder(size, self.builder.is_mirrored());
                 scene.remove_node(self.camera_node);
                 self.camera_node = spawn_camera(scene, size);
                 if let (Some(overlay), Some(last)) = (self.overlay.as_mut(), self.last.as_ref()) {
-                    let built = draw(&self.builder, &mut self.avatar, &engine.assets, last);
+                    let built = draw(&self.builder, &mut self.avatar, last);
                     overlay.replace(scene, &engine.assets, &built);
                 }
             }
@@ -1374,12 +1412,23 @@ mod web {
                     log::warn!("worker: reply for frame {id}, which is not in flight");
                     continue;
                 }
-                let Some(frame) = self.in_flight.take() else {
+                let Some(mut frame) = self.in_flight.take() else {
                     continue;
                 };
                 match outcome {
                     Ok(result) => {
                         self.metrics.result_received(received_ns);
+                        // A failed frame drops its lease, and the row goes home.
+                        if let Some(lease) = frame.lease.take() {
+                            if let Err(misfit) = lease.cast(result.faces.first()) {
+                                log::error!("head: {misfit}");
+                            }
+                            self.playback.arrived(
+                                Timestamp::from_ns(frame.observed_ns),
+                                Timestamp::from_ns(now_ns),
+                            );
+                            self.metrics.head_delay_ns = self.playback.delay_ns();
+                        }
                         self.show(engine, &frame, result, received_ns);
                     }
                     Err(error) => {
@@ -1388,6 +1437,8 @@ mod web {
                     }
                 }
             }
+
+            self.move_head(&engine.assets, now_ns, resized || installed);
 
             let shared = Rc::clone(&self.shared);
             let mut state = shared.borrow_mut();
