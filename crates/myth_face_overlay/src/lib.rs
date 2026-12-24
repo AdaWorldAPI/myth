@@ -31,6 +31,8 @@
 //! * [`avatar`] is a head that mirrors the face: head pose from the landmarks,
 //!   expression from the blendshapes, and a check of one against the other.
 //!   [`AvatarScene`] draws it in the panel's place.
+//! * [`gaze`] is where the person's eyes look, seen from the camera, from the
+//!   irises and the head pose.
 //! * [`playback`] is the face at the moment of a picture: it glides between the
 //!   landmarker's answers, which come less often than pictures.
 //! * [`display`] maps frame pixels to the displayed image quad
@@ -65,6 +67,7 @@ pub mod camera;
 pub mod display;
 pub mod font;
 pub mod frame_source;
+pub mod gaze;
 pub mod overlay;
 pub mod playback;
 pub mod scene;
@@ -78,6 +81,7 @@ pub use display::{DisplayTransform, Rect};
 pub use frame_source::{
     FrameSource, FrameSourceError, SourceFrame, StillImage, StreamClock, rgba_to_rgb,
 };
+pub use gaze::Gaze;
 pub use overlay::{
     BlendshapeChannels, BlendshapeRow, FaceGraphics, FaceOverlay, Layer, LayerKind, OverlayBuilder,
     OverlayLayout, OverlayStyle, Quad, TrackingState, WitnessStatus,
