@@ -17,7 +17,7 @@ web-time = { workspace = true }
 # The neural stages' only executor. Optional and revision-pinned: a default
 # Myth build never compiles it. Cargo.lock records the exact lance-graph and
 # ndarray commits it resolves to.
-lance-graph-tflite = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
+lance-graph-tflite = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "efb7a8307b561168b4acc24afde416e819c72a05", optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

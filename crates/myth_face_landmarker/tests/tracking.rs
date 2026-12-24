@@ -16,8 +16,11 @@
 //! ```text
 //! MYTH_FACE_MODELS=<dir with the three .tflite files>
 //! MYTH_FACE_E2E_IMAGE=<binary PPM (P6) of one real face>
-//! cargo test --release -p myth_face_landmarker --features lance-graph --test tracking -- --include-ignored --nocapture
+//! cargo test --release -p myth_face_landmarker --features lance-graph --test tracking -- --include-ignored --nocapture --test-threads=1
 //! ```
+//!
+//! One thread, because the allocation counter sees the whole process: beside
+//! other tests it counts theirs too, and its limit fails.
 #![cfg(feature = "lance-graph")]
 // Short names mirror image notation (w, h, x, y); counters are reported as
 // plain integers.

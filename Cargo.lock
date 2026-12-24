@@ -470,7 +470,7 @@ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 [[package]]
 name = "causal-edge"
 version = "0.2.0"
-source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05#efb7a8307b561168b4acc24afde416e819c72a05"
 
 [[package]]
 name = "cc"
@@ -1073,7 +1073,7 @@ dependencies = [
 name = "face_behaviour"
 version = "0.4.0"
 dependencies = [
- "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05)",
  "lance-graph-dt64",
  "lance-graph-mask-risc",
  "lance-graph-quack",
@@ -1963,7 +1963,7 @@ dependencies = [
 [[package]]
 name = "lance-graph-contract"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05#efb7a8307b561168b4acc24afde416e819c72a05"
 dependencies = [
  "glob",
  "serde",
@@ -1973,15 +1973,15 @@ dependencies = [
 [[package]]
 name = "lance-graph-dt64"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05#efb7a8307b561168b4acc24afde416e819c72a05"
 dependencies = [
- "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05)",
 ]
 
 [[package]]
 name = "lance-graph-mask-risc"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05#efb7a8307b561168b4acc24afde416e819c72a05"
 dependencies = [
  "ndarray",
 ]
@@ -1989,7 +1989,7 @@ dependencies = [
 [[package]]
 name = "lance-graph-onnx"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05#efb7a8307b561168b4acc24afde416e819c72a05"
 dependencies = [
  "ndarray",
 ]
@@ -1997,18 +1997,18 @@ dependencies = [
 [[package]]
 name = "lance-graph-quack"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05#efb7a8307b561168b4acc24afde416e819c72a05"
 dependencies = [
- "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05)",
  "lance-graph-mask-risc",
 ]
 
 [[package]]
 name = "lance-graph-r2il"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05#efb7a8307b561168b4acc24afde416e819c72a05"
 dependencies = [
- "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05)",
  "lance-graph-dt64",
  "lance-graph-mask-risc",
  "ogar-loco",
@@ -2018,10 +2018,10 @@ dependencies = [
 [[package]]
 name = "lance-graph-tflite"
 version = "0.0.0"
-source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690#a33c0e1b7648da6d9c152de03c4160c9fb7b8690"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05#efb7a8307b561168b4acc24afde416e819c72a05"
 dependencies = [
  "causal-edge",
- "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=efb7a8307b561168b4acc24afde416e819c72a05)",
  "lance-graph-dt64",
  "lance-graph-onnx",
  "ndarray",
@@ -2780,7 +2780,7 @@ dependencies = [
 [[package]]
 name = "ndarray"
 version = "0.17.2"
-source = "git+https://github.com/AdaWorldAPI/ndarray?branch=master#d06a8d40f2c8cd7d84378884e91f35d9fbb96949"
+source = "git+https://github.com/AdaWorldAPI/ndarray?branch=master#628390a486d4268e409e1bc8c76054921891836d"
 dependencies = [
  "matrixmultiply",
  "num-complex",

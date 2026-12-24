@@ -19,19 +19,14 @@
 //! A muscle that nobody can see is [`None`], not `0`. A guard over it is then
 //! unknown, and an unknown guard does not fire.
 //!
-//! # Not in the browser yet
-//!
-//! At the revision this workspace pins, `lance-graph-mask-risc` does not
-//! compile for wasm32. lance-graph main does.
-//!
 //! # What the numbers are
 //!
 //! The smile was measured on people, as a whole expression and not as a single
 //! muscle, so it holds what other muscles add to a smile. The raised brow has
-//! only its directions from people; its sizes come from a face model. How two behaviours add up on one
-//! skin area has not been measured by anyone; [`Behaviours::act`] adds them,
-//! which is an assumption. A muscle without a source has no behaviour here: a
-//! guess is not registered.
+//! only its directions from people; its sizes come from a face model. How two
+//! behaviours add up on one skin area has not been measured by anyone;
+//! [`Behaviours::act`] adds them, which is an assumption. A muscle without a
+//! source has no behaviour here: a guess is not registered.
 
 #[cfg(feature = "lance-graph")]
 mod acts;
