@@ -1,7 +1,7 @@
 /// A muscle that contracts as hard as it can.
 pub const FULL: i32 = 255;
 
-/// One behaviour of `myth/face`, by the field names of the class.
+/// One behaviour of `face`, by the field names of the class.
 #[derive(Clone, Copy, Debug)]
 pub struct Behaviour {
     /// DO: the right half of the class id, `0xF800..=0xFFFF`. It is never used

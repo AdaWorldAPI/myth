@@ -1070,6 +1070,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "face_behaviour"
+version = "0.4.0"
+dependencies = [
+ "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
+ "lance-graph-dt64",
+ "lance-graph-mask-risc",
+ "lance-graph-quack",
+ "lance-graph-r2il",
+ "ogar-vocab",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1941,7 +1953,7 @@ dependencies = [
 [[package]]
 name = "lance-graph-contract"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/lance-graph?branch=main#05ed565fd800e51eaf9ef2aeda24f346231d09d5"
+source = "git+https://github.com/AdaWorldAPI/lance-graph?branch=main#0a38761292a6fd21064f5288fe21e694640f8bdd"
 dependencies = [
  "glob",
  "serde",
@@ -2497,18 +2509,6 @@ dependencies = [
  "rustc-hash 2.1.2",
  "wgpu",
  "winit",
-]
-
-[[package]]
-name = "myth_face_behaviour"
-version = "0.4.0"
-dependencies = [
- "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?rev=a33c0e1b7648da6d9c152de03c4160c9fb7b8690)",
- "lance-graph-dt64",
- "lance-graph-mask-risc",
- "lance-graph-quack",
- "lance-graph-r2il",
- "ogar-vocab",
 ]
 
 [[package]]
@@ -3208,7 +3208,7 @@ dependencies = [
 [[package]]
 name = "ogar-loco"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/OGAR?branch=main#c481e2aecf04a630c2cd0e44a9132b8acaf89519"
+source = "git+https://github.com/AdaWorldAPI/OGAR?branch=main#1924ae4366f98bbf7cb8ed90429f5142b2cde011"
 dependencies = [
  "lance-graph-contract 0.1.0 (git+https://github.com/AdaWorldAPI/lance-graph?branch=main)",
 ]
@@ -3216,7 +3216,7 @@ dependencies = [
 [[package]]
 name = "ogar-r2il"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/OGAR?branch=main#c481e2aecf04a630c2cd0e44a9132b8acaf89519"
+source = "git+https://github.com/AdaWorldAPI/OGAR?branch=main#1924ae4366f98bbf7cb8ed90429f5142b2cde011"
 dependencies = [
  "ogar-loco",
 ]
@@ -3224,7 +3224,7 @@ dependencies = [
 [[package]]
 name = "ogar-vocab"
 version = "0.1.0"
-source = "git+https://github.com/AdaWorldAPI/OGAR?branch=main#c481e2aecf04a630c2cd0e44a9132b8acaf89519"
+source = "git+https://github.com/AdaWorldAPI/OGAR?branch=main#1924ae4366f98bbf7cb8ed90429f5142b2cde011"
 
 [[package]]
 name = "once_cell"
