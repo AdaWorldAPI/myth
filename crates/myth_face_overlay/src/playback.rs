@@ -19,10 +19,11 @@
 //! grows at once when they get slower and shrinks slowly. The moment never
 //! goes back.
 //!
-//! With less than one and a half answers a second the delay stops growing: the
-//! face glides to an answer, waits there, and jumps part of the way to the next.
-//! A longer break, such as a hidden tab, says nothing about the pace and is left
-//! out.
+//! The mailbox reaches back two seconds and has to hold both answers. With less
+//! than one and a half answers a second the older one can be gone for a picture
+//! or two when a new one comes, and the face stands still that long. With less
+//! than one a second there is no glide: the delay fades, and an answer shows as
+//! soon as it is there.
 
 use myth_face_landmarker::readings::{BLENDSHAPES, Columns, LANDMARKS, Lease};
 use myth_face_landmarker::{FaceMailbox, Landmark, Moment, Reading, Timestamp};
@@ -30,9 +31,8 @@ use myth_face_landmarker::{FaceMailbox, Landmark, Moment, Reading, Timestamp};
 /// Rows of the mailbox per second. It reaches back 64 of them, two seconds.
 const ROWS_PER_SECOND: u32 = 30;
 const SECOND: u64 = 1_000_000_000;
-/// The mailbox must still hold the answer before a moment this far back.
-const LONGEST_DELAY: u64 = 1_400_000_000;
-const BREAK: u64 = 2 * SECOND;
+/// How far behind the newest frame the mailbox surely holds an answer.
+const REACH: u64 = 62 * SECOND / ROWS_PER_SECOND as u64;
 
 /// The landmarks and the scores of one moment.
 pub type Cells<'a> = (&'a [Landmark; LANDMARKS], &'a [f32; BLENDSHAPES]);
@@ -86,11 +86,13 @@ impl<'c> FacePlayback<'c> {
             // The next answer takes about as long again.
             None => 2 * now.ns().saturating_sub(observed.ns()),
         };
-        if behind <= BREAK {
-            // An answer lies at the start of its row, up to a row too early.
-            let behind = behind + SECOND / u64::from(ROWS_PER_SECOND);
-            self.delay = behind.min(LONGEST_DELAY).max(self.delay - self.delay / 8);
-        }
+        // An answer lies at the start of its row, up to a row too early.
+        let behind = behind + SECOND / u64::from(ROWS_PER_SECOND);
+        self.delay = if behind <= REACH {
+            behind.max(self.delay - self.delay / 8)
+        } else {
+            self.delay / 2
+        };
     }
 
     /// How far behind the camera the face is drawn, in nanoseconds.
@@ -217,14 +219,22 @@ mod tests {
     }
 
     #[test]
-    fn slow_answers_jump_only_part_of_the_way() {
-        let (pictures, delay) = run(12, |_| 900 * MS);
-        assert_eq!(delay, LONGEST_DELAY);
-        let steps = pictures.windows(2).map(|w| w[1].1 - w[0].1);
-        let jump = steps.skip(3 * 54).fold(0.0, f32::max);
-        assert!(jump < 0.5, "{jump}");
-        let wait = pictures.windows(2).map(|w| w[1].0 - w[0].0).max();
-        assert!(wait.unwrap() < SECOND, "{wait:?}");
+    fn slow_answers_glide_with_a_blink_between_them() {
+        let (pictures, _) = run(16, |_| 900 * MS);
+        let from = 5 * SECOND + 4 * 940 * MS;
+        let steady: Vec<_> = pictures.iter().filter(|p| p.0 > from).collect();
+        for w in steady.windows(2) {
+            assert!(w[1].0 - w[0].0 <= 3 * SECOND / 60, "{w:?}");
+            assert!(w[1].1 - w[0].1 < 3.1 / 60.0, "{w:?}");
+        }
+        assert!(steady.len() > 500, "{}", steady.len());
+    }
+
+    #[test]
+    fn answers_too_slow_to_glide_are_shown_at_once() {
+        let slow = |fast: usize| run(fast + 14, move |i| if i < fast { 200 } else { 1500 } * MS);
+        assert_eq!(slow(0).1, 0);
+        assert!(slow(6).1 < 100 * MS, "{}", slow(6).1);
     }
 
     #[test]
