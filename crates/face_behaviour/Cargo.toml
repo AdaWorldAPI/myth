@@ -1,6 +1,6 @@
 [package]
-name = "myth_face_behaviour"
-description = "What the muscles of a face do to its skin: behaviours `myth/face :: 0xF8##` registered in lance-graph's DT64 and run through Quack and mask-risc."
+name = "face_behaviour"
+description = "What the muscles of a face do to its skin: behaviours `face :: 0xF8##` registered in lance-graph's DT64 and run through Quack and mask-risc."
 version.workspace = true
 rust-version.workspace = true
 edition.workspace = true
@@ -19,7 +19,7 @@ lance-graph-dt64 = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "
 lance-graph-mask-risc = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
 lance-graph-quack = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
 lance-graph-r2il = { git = "https://github.com/AdaWorldAPI/lance-graph", rev = "a33c0e1b7648da6d9c152de03c4160c9fb7b8690", optional = true }
-# The class `myth_face` (0x1A01): its fields and their order.
+# The class `face` (0x0A05): its fields and their order.
 ogar-vocab = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main", optional = true }
 
 [features]

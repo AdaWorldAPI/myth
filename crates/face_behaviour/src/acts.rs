@@ -23,7 +23,7 @@ use lance_graph_r2il::polyfill::{
 
 use crate::table::{BEHAVIOURS, Behaviour, FULL};
 
-const FACE: ClassId = ogar_vocab::class_ids::MYTH_FACE;
+const FACE: ClassId = ogar_vocab::class_ids::FACE;
 const REV: SchemaRev = SchemaRev(1);
 const NOW: (Focus, Scope) = (Focus { revision: 1 }, Scope { id: 1 });
 /// Rows of a face: the right side, then the left.
@@ -73,13 +73,13 @@ pub struct Skin {
     moved: Vec<[i64; SIDES]>,
 }
 
-/// A name that is no field of `myth_face`, or not of the kind asked for.
+/// A name that is no field of `face`, or not of the kind asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoSuchField(pub String);
 
 impl fmt::Display for NoSuchField {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "myth_face has no such field: {}", self.0)
+        write!(f, "face has no such field: {}", self.0)
     }
 }
 
@@ -130,7 +130,7 @@ impl Behaviours {
     /// and a test builds it, so a caller never sees this.
     #[must_use]
     pub fn new() -> Self {
-        let class = ogar_vocab::myth_face();
+        let class = ogar_vocab::face();
         let is_skin = |n: &str| ["_out", "_up", "_front"].iter().any(|a| n.ends_with(a));
         let muscles = class
             .attributes
@@ -140,7 +140,7 @@ impl Behaviours {
         let fields = class
             .attributes
             .into_iter()
-            .map(|a| FieldRef::new(format!("ogar:myth_face/{}", a.name), a.name))
+            .map(|a| FieldRef::new(format!("ogar:face/{}", a.name), a.name))
             .collect();
         let mut store = BindStore::new();
         store
@@ -180,7 +180,7 @@ impl Behaviours {
     }
 
     fn register(&mut self, position: u16, b: &Behaviour) {
-        let at = |name| self.field(name).expect("a field of myth_face");
+        let at = |name| self.field(name).expect("a field of the face");
         let muscle = at(b.muscle);
         // The strength is read into the first target, so that one is written
         // last: `sum(strength where 0 < strength)` over the one side that runs.
