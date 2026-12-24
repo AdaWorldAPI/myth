@@ -16,7 +16,7 @@
 //! The two cameras agree on them.
 //!
 //! A third camera, a wide one close to the face, was only used to test them:
-//! 144 pictures with the head turned up to 22°. In 13 % the gaze could not be
+//! 144 pictures with the head turned up to 22°. In 12 % the gaze could not be
 //! read. The others, against the middle of this head's looks into the camera
 //! ([`Gaze::against`]; without that, almost none of those looks is found):
 //!
@@ -24,8 +24,10 @@
 //! |---|---|
 //! | error sideways, and up or down | 6° and 5° |
 //! | looks into the camera, and counted so | 84 % |
-//! | 8° to 15° beside it, and counted as into it | 30 % |
-//! | more than 15° beside it, and counted as into it | 17 % |
+//! | 8° to 15° beside it, and counted as into it | 36 % |
+//! | more than 15° beside it, and counted as into it | 13 % |
+//!
+//! Tilting the head by up to 30° changes the errors by less than 1°.
 //!
 //! That is one head without a skin texture. No recording of a real person with
 //! a known gaze has tested it yet.
@@ -42,7 +44,7 @@
 //!   the camera removes that; see [`Gaze::against`].
 //! * A small look away, below about 10°, may pass for the camera.
 
-use glam::Vec2;
+use glam::{Quat, Vec2};
 use myth_face_landmarker::topology::{self, SubjectSide};
 use myth_face_landmarker::{Landmark, SubjectSide::Left, SubjectSide::Right};
 
@@ -67,7 +69,7 @@ const CAMERA: [f32; 2] = [8.0, 10.0];
 const HOLD: f32 = 1.4;
 
 /// The angle between where the eyes look and the camera, in degrees, to the
-/// subject's left and up.
+/// subject's left and up. A tilted head tilts these two directions with it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gaze {
     pub left: f32,
@@ -85,7 +87,14 @@ impl Gaze {
         height: usize,
     ) -> Option<Self> {
         let at = |i: usize| landmarks.get(i).map(|l| camera(l, width, height));
-        let [yaw, pitch, _] = pose.degrees();
+        // Everything is taken as if the head were upright: the weights were fitted
+        // so, and where an iris rests belongs to the face and tilts with it.
+        let upright = Quat::from_rotation_z(pose.degrees()[2].to_radians());
+        let [yaw, pitch, _] = AvatarPose {
+            rotation: upright * pose.rotation,
+            ..*pose
+        }
+        .degrees();
         if !(yaw.abs() <= TURNED[0] && pitch.abs() <= TURNED[1]) {
             return None;
         }
@@ -103,7 +112,7 @@ impl Gaze {
                 return None;
             }
             let middle = (outer + inner) / 2.0;
-            iris += (at(centre(side))? - middle).truncate() / 2.0;
+            iris += (upright * (at(centre(side))? - middle)).truncate() / 2.0;
         }
         let turned = iris / (EYEBALL * pose.scale);
         // Before the clamp, which would make a number of what is none.
@@ -216,6 +225,30 @@ mod tests {
         // Eyes that turn along with the head look past it.
         assert!(read([5.0, LEVEL], [20.0, 0.0]).left > 16.0);
         near(read([0.0, LEVEL], [0.0, -20.0]), 0.0, -3.6);
+    }
+
+    #[test]
+    fn a_tilted_head_changes_nothing() {
+        for (iris, head) in [
+            ([0.0, LEVEL], [0.0, 0.0]),
+            ([-8.0, 3.0], [20.0, -10.0]),
+            ([6.0, 14.0], [-15.0, 12.0]),
+        ] {
+            let straight = read(iris, head);
+            for tilt in [-30.0f32, -10.0, 20.0, 45.0] {
+                let turn = Quat::from_rotation_z(tilt.to_radians());
+                let mut face = eyes(iris, 0.3);
+                for l in &mut face {
+                    let (w, h) = (SIZE.0 as f32, SIZE.1 as f32);
+                    let p = turn * Vec3::new((l.x - 0.5) * w, (0.5 - l.y) * h, 0.0);
+                    (l.x, l.y) = (0.5 + p.x / w, 0.5 - p.y / h);
+                }
+                let mut pose = pose(head[0], head[1]);
+                pose.rotation = turn * pose.rotation;
+                let tilted = Gaze::read(&face, &pose, SIZE.0, SIZE.1).expect("open eyes");
+                near(tilted, straight.left, straight.up);
+            }
+        }
     }
 
     #[test]

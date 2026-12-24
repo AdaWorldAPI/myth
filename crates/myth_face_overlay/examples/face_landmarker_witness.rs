@@ -1088,6 +1088,9 @@ mod web {
         .mirrored(mirror)
     }
 
+    /// Longest time without a readable gaze that can be a blink.
+    const BLINK_NS: u64 = 500_000_000;
+
     /// Where the person looks.
     #[derive(Default)]
     struct Looks {
@@ -1095,12 +1098,16 @@ mod web {
         tapped: bool,
         reference: Option<Gaze>,
         into_camera: bool,
+        /// When the gaze was last readable.
+        seen_ns: u64,
     }
 
     impl Looks {
-        fn lines(&mut self, gaze: Option<Gaze>, lines: &mut Vec<String>) {
-            // A blink does not end a look.
+        fn lines(&mut self, gaze: Option<Gaze>, now_ns: u64, lines: &mut Vec<String>) {
             lines.push(if let Some(g) = gaze {
+                // A blink does not end a look; a lost face or a head turned away does.
+                self.into_camera &= now_ns.saturating_sub(self.seen_ns) <= BLINK_NS;
+                self.seen_ns = now_ns;
                 if std::mem::take(&mut self.tapped) {
                     self.reference = Some(g);
                 }
@@ -1136,7 +1143,7 @@ mod web {
                 let [yaw, pitch, roll] = pose.degrees();
                 lines.push(format!("TURN {yaw:+.0} NOD {pitch:+.0} TILT {roll:+.0}"));
                 let gaze = Gaze::read(&face.landmarks, &pose, w, h);
-                looks.lines(gaze, &mut lines);
+                looks.lines(gaze, result.timestamp.map_or(0, |t| t.ns()), &mut lines);
                 lines.push(format!("POSE ERROR {:.1}%", 100.0 * pose.error));
             }
             if let Some(check) = head.check(&face.landmarks, w, h) {
