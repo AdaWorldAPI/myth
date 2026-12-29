@@ -4,7 +4,7 @@ The camera picture on one side, a face that does what yours does on the other.
 Everything runs in the visitor's browser; the server hands out files.
 
 - `web/picture.js` draws the face from photographs. `web/tiles.jpg` holds 23
-  pictures of one face, from calm to a dropped jaw, and the crown, lined up on the skull.
+  pictures of one face, from calm to a dropped jaw, lined up on the skull.
   `web/tiles.net` says where each point of the face lies in every picture. A
   reading moves the net between the pictures and fades them along with it, so
   at full strength the photograph itself is on the screen. Brows, lids and mouth
@@ -37,10 +37,10 @@ or `localhost`.
 
 ## `tiles.net`
 
-Little-endian: `TIL3`, the number of points, of triangle corners and of pictures
+Little-endian: `TIL2`, the number of points, of triangle corners and of pictures
 (`u32`). Per picture six `f32`: where its cell starts in `tiles.jpg`, which point
 of the 512 x 512 picture that is, and how many points the cell is wide and high
-(1.5 pixels a point), and after the pictures the same for the crown. Per point seven `f32`: depth, opening (1 mouth, 2 eye),
+(1.5 pixels a point). Per point seven `f32`: depth, opening (1 mouth, 2 eye),
 weight of the lids, the person's left side, how far it turns with the head, how
 far it belongs to the face, and brows (1) or mouth (0). Then per point and
 picture its place, x and y as `u16`, 64 to a point from -128; then the corners
@@ -48,7 +48,5 @@ picture its place, x and y as `u16`, 64 to a point from -128; then the corners
 last one, "left", is "side" in a mirror.
 
 The teeth reach 3 points under the lips and the eyes 9 under the lids, so that a
-turned head shows no gap. The calm picture ends at the crown; the hair above it is
-from a picture of the whole head, lined up on the calm one, for when the head leans.
-The depth of the face is what the landmarker reads on that picture, less deep towards
-the ears, which a picture from the front does not show from the side.
+turned head shows no gap. Above the crown the net shows the same hair again,
+mirrored, for when the head leans.
