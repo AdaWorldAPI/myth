@@ -19,7 +19,8 @@ canvas.classList.toggle('mirrored', mirrored);
 startMirror().catch((e) => { status.textContent = 'The mirror did not load: ' + e; });
 
 /// Somebody who answers with a face of their own, if there is one.
-const partner = meet(document.body.dataset.partner, (line) => { document.getElementById('privacy').textContent = line; });
+let heard = () => {}; // until there is something to show it in
+const partner = meet(document.body.dataset.partner, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone));
 
 /// How long the picture takes to go most of the way to a new reading: short
 /// enough not to be seen as delay, long enough to hide the steps between.
@@ -100,7 +101,10 @@ const [line, bar] = [lesson.querySelector('p'), lesson.querySelector('progress')
 const [start, stop] = lesson.querySelectorAll('button');
 let course = 0;
 
-function say(text, first, second) {
+/// `then` is what the first button does.
+let then;
+function say(text, first, second, next = teach) {
+    then = next;
     line.textContent = text;
     for (const [button, label] of [[start, first], [stop, second]]) {
         button.hidden = !label;
@@ -108,6 +112,12 @@ function say(text, first, second) {
     }
     bar.hidden = Boolean(first);
     lesson.hidden = false;
+}
+
+/// Says something that ends what is being learned or told.
+function instead(...what) {
+    course++;
+    say(...what);
 }
 
 async function teach() {
@@ -142,7 +152,7 @@ function rest() {
     course++;
     lesson.hidden = true;
 }
-start.addEventListener('click', teach);
+start.addEventListener('click', () => then());
 stop.addEventListener('click', rest);
 
 /// The second button of the panel; the first changes the page's address.
@@ -155,8 +165,74 @@ box.addEventListener('click', (e) => {
     if (next) location.search = next;
     else if (ordinal === LEARN) teach();
 });
+
+/// Telling a partner what is behind a face: a feeling is picked, then the face that
+/// goes with it is shown. What they make of a face stands in the heading.
+const feeling = document.getElementById('feeling');
+const [head, field, list, note] = ['summary', 'input', 'datalist', 'p'].map((tag) => feeling.querySelector(tag));
+const [show, memory] = feeling.querySelectorAll('button');
+const SAY_MS = 1500;
+
+heard = (gone) => {
+    if (gone === true) instead('Everything about you is deleted.', 'Good', null, rest);
+    if (gone === false) instead('It could not be deleted now. Please try again in a moment.', 'Close', null, rest);
+    const names = [...partner.feelings().keys()].sort();
+    if (list.childElementCount !== names.length) {
+        list.replaceChildren(...names.map((value) => Object.assign(document.createElement('option'), { value })));
+    }
+    feeling.hidden = !names.length;
+};
+
+function guess() {
+    if (feeling.hidden) return;
+    const n = partner.behind();
+    const name = [...partner.feelings()].find(([, v]) => v === Math.abs(n))?.[0];
+    const text = name ? `I think: ${n < 0 ? 'the opposite of ' : ''}${name}` : 'What is behind your face?';
+    if (head.textContent !== text) head.textContent = text;
+    memory.textContent = partner.known() ? 'Forget me' : 'Remember me';
+    const count = partner.remembered();
+    if (!partner.known()) note.textContent = 'I forget what you show me when you go.';
+    else note.textContent = Number.isNaN(count) ? 'My memory of you is not open.' : `I remember ${count} of your faces.`;
+}
+if (partner) {
+    heard();
+    setInterval(guess, 200);
+}
+
+async function tell() {
+    const name = field.value.trim();
+    const number = partner.feelings().get(name);
+    if (!number) return instead('Pick one of the feelings in the list first.', 'Close', null, rest);
+    const line = partner.line();
+    const lost = () => instead('The connection is gone, so I did not get it. Please try again in a moment.', 'Again', 'Close', tell);
+    if (!line) return lost();
+    const mine = ++course;
+    feeling.firstElementChild.open = false; // it lies over the person's own face
+    say(`Show it now: ${name}`, null, 'Stop');
+    let [spent, before, said] = [0, performance.now(), false];
+    while (spent < READY_MS + SAY_MS && mine === course) {
+        const now = await new Promise(requestAnimationFrame);
+        if (mine === course && partner.line() !== line) return lost();
+        if (window.__mythFaceScores) spent += Math.min(now - before, 200);
+        before = now;
+        bar.value = Math.max(0, spent - READY_MS) / SAY_MS;
+        if (!said && spent > READY_MS) [said] = [true, partner.says(number)];
+    }
+    if (said) partner.says(0);
+    if (mine === course) say(`I have seen it: ${name}. Show me again later and I will know it.`, 'Again', 'Close', tell);
+}
+
+function rememberMe() {
+    if (partner.known()) return instead('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); partner.forget(); });
+    instead(`Shall I remember you? ${partner.host} then keeps the faces you explain from now on: 52 numbers each, what you said, and how it was for me. No picture, no name. You can have it deleted here at any time.`, 'Remember me', 'Not now', () => { rest(); partner.keep(); });
+}
+show.addEventListener('click', tell);
+// The list offers only what fits the text that is there.
+field.addEventListener('focus', () => { field.value = ''; });
+memory.addEventListener('click', rememberMe);
+
 // A tap on these is not the "I look into the camera" tap.
-for (const place of [box, lesson]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
+for (const place of [box, lesson, feeling]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
 
 // The first time, offer it as soon as there is a face.
 if (!known) {

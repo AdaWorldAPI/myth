@@ -27,6 +27,11 @@
         <div><button type="button" class="fieldview-action" value="start"></button>
             <button type="button" class="fieldview-action" value="stop"></button></div>
     </section>
+    <aside id="feeling" class="card" aria-label="Feelings" hidden><details><summary></summary>
+        <input list="feelings" placeholder="What do you feel?" aria-label="What do you feel?" autocomplete="off"><datalist id="feelings"></datalist>
+        <div><button type="button" class="fieldview-action" value="teach">Show it</button>
+            <button type="button" class="fieldview-action" value="keep"></button></div>
+        <p class="note"></p></details></aside>
     <aside id="readings" class="card" aria-label="Readings" hidden><details><summary>Readings</summary>{surface}</details></aside>
     <script type="module" src="./page.js"></script>
 </body>
