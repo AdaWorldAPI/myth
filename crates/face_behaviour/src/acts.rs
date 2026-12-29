@@ -311,6 +311,31 @@ impl Behaviours {
         Ok(())
     }
 
+    /// WHEN: the sides on which each behaviour of [`BEHAVIOURS`] fires, `[right, left]`,
+    /// in the order of the table.
+    ///
+    /// # Panics
+    /// Never: the guards were made for these lanes.
+    #[must_use]
+    pub fn fires(&self, face: &Contraction) -> Vec<[bool; SIDES]> {
+        let lanes: Vec<LaneRef<'_>> = face.lanes.iter().map(|l| LaneRef::I32(l)).collect();
+        let seen: Vec<&[u64]> = face.seen.iter().map(|s| &s[..]).collect();
+        let planes = Planes {
+            n_rows: SIDES,
+            masks: &seen,
+            lanes: &lanes,
+        };
+        let when = |r: &Ready| {
+            let mut fires = [0u64];
+            let mut scratch = Scratch::for_program(&r.guard, SIDES).expect("two rows fit");
+            let out = Out::Mask(&mut fires);
+            execute_into(&r.guard, &planes, &Foreign::NONE, &mut scratch, out)
+                .expect("the guard runs over the lanes it was made for");
+            [0, 1].map(|side| fires[0] >> side & 1 == 1)
+        };
+        self.ready.iter().map(when).collect()
+    }
+
     /// Runs every behaviour whose guard is true, side by side, and adds what
     /// they do to the same skin area. That sum is an assumption; see the crate.
     ///
@@ -320,26 +345,10 @@ impl Behaviours {
     #[must_use]
     pub fn act(&self, face: &Contraction) -> Skin {
         let lanes: Vec<LaneRef<'_>> = face.lanes.iter().map(|l| LaneRef::I32(l)).collect();
-        let seen: Vec<&[u64]> = face.seen.iter().map(|s| &s[..]).collect();
         let resident: Vec<Option<u16>> = (0..).map(Some).take(self.muscles).collect();
         let mut moved = vec![[0; SIDES]; self.view.fields.len()];
-        for r in &self.ready {
-            let mut fires = [0u64];
-            let planes = Planes {
-                n_rows: SIDES,
-                masks: &seen,
-                lanes: &lanes,
-            };
-            let mut scratch = Scratch::for_program(&r.guard, SIDES).expect("two rows fit");
-            execute_into(
-                &r.guard,
-                &planes,
-                &Foreign::NONE,
-                &mut scratch,
-                Out::Mask(&mut fires),
-            )
-            .expect("the guard runs over the lanes it was made for");
-            for side in (0..SIDES).filter(|s| fires[0] >> s & 1 == 1) {
+        for (r, fires) in self.ready.iter().zip(self.fires(face)) {
+            for side in (0..SIDES).filter(|&s| fires[s]) {
                 let only = [1u64 << side];
                 let planes = Planes {
                     n_rows: SIDES,
@@ -440,6 +449,20 @@ mod tests {
         assert_ne!(b.act(&face), still(&b));
         face.seen[field] = [0];
         assert_eq!(b.act(&face), still(&b));
+    }
+
+    #[test]
+    fn a_behaviour_fires_on_the_side_where_its_muscle_is_seen_to_contract() {
+        let b = Behaviours::new();
+        assert_eq!(b.fires(&b.unseen()), [[false; 2]; 2]);
+        let mut face = b.unseen();
+        b.set(&mut face, "zygomaticus_major", [Some(1), Some(0)])
+            .unwrap();
+        b.set(&mut face, "frontalis", [None, Some(200)]).unwrap();
+        // In the order of the table: the brow, then the smile.
+        assert_eq!(b.fires(&face), [[false, true], [true, false]]);
+        let names: Vec<_> = BEHAVIOURS.iter().map(|b| b.name).collect();
+        assert_eq!(names, ["raise_brow", "smile"]);
     }
 
     #[test]
