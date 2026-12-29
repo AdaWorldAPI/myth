@@ -1,0 +1,166 @@
+html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font, system-ui, sans-serif);
+}
+
+#myth-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* Covers the panel the engine draws at 60 % of the width. */
+#mirror {
+    position: fixed;
+    inset: 0 0 0 60%;
+    overflow: hidden;
+}
+
+/* The picture is square; it fills the panel and keeps the face in the middle. */
+#picture {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 100vh);
+    aspect-ratio: 1;
+    transform: translate(-51.5%, -50%);
+}
+
+#picture.mirrored {
+    transform: translate(-48.5%, -50%) scaleX(-1);
+}
+
+@media (max-aspect-ratio: 1/1) {
+    #mirror {
+        inset: 0 0 45%;
+    }
+
+    #picture {
+        width: max(100%, 55vh);
+    }
+
+    #myth-canvas {
+        position: fixed;
+        top: 55%;
+        left: 0;
+        /* Wider than the screen: only the camera picture, not the panel. */
+        width: 166.7%;
+        height: 45%;
+    }
+}
+
+.card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm, 10px);
+    background: var(--card-bg, var(--bg));
+}
+
+#witness-setup {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+}
+
+#witness-setup[hidden], #readings[hidden] {
+    display: none;
+}
+
+#witness-setup .card {
+    max-width: 32rem;
+    margin: 1rem;
+    padding: 1.5rem 2rem;
+    line-height: 1.5;
+}
+
+h1 {
+    margin: 0;
+    font-size: 1.5rem;
+}
+
+#witness-status {
+    margin: 1rem 0;
+    white-space: pre-wrap;
+    font: 0.875rem ui-monospace, Menlo, Consolas, monospace;
+}
+
+.note {
+    margin: 0;
+    opacity: 0.75;
+    font-size: 0.875rem;
+}
+
+/* The readings: an a2ui surface, addressed by position and ordinal. */
+#readings {
+    position: fixed;
+    left: 0.75rem;
+    bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
+    opacity: 0.9;
+    transition: opacity 0.3s;
+}
+
+#readings.away {
+    opacity: 0.35;
+}
+
+.fieldview-title {
+    margin: 0 0 0.25rem;
+    font-size: 0.8125rem;
+}
+
+.fieldview-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.125rem 1rem;
+    margin: 0 0 0.5rem;
+}
+
+.fieldview-field {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.fieldview-value {
+    margin: 0;
+    min-width: 2.25em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.fieldview-action {
+    margin-right: 0.25rem;
+    padding: 0.25rem 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm, 10px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.fieldview-action:hover, .fieldview-action:focus-visible {
+    border-color: var(--accent);
+}
+
+/* Upright screens: the readings go beside the camera picture, below the face. */
+@media (max-aspect-ratio: 1/1) {
+    #readings {
+        left: auto;
+        right: 0.5rem;
+        bottom: 0.5rem;
+        max-width: 38%;
+        font-size: 0.75rem;
+    }
+
+    .fieldview-fields {
+        grid-template-columns: 1fr;
+    }
+}

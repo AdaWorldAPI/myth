@@ -884,6 +884,41 @@ mod web {
         Ok(Uint8Array::new(&buffer).to_vec())
     }
 
+    /// Hand the readings to the page around the canvas: the scores by channel
+    /// name and, with the head loaded, `turn`, `nod` and `tilt` in degrees and
+    /// `mouthGap` as a share of the eye distance. Null without a face. They
+    /// stay in this page.
+    fn publish_scores(result: &FaceLandmarkerResult, head: Option<&Avatar>) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let face = result.faces.first();
+        let scores = face.and_then(|f| f.blendshapes.as_ref()).map(|b| {
+            let by_name = Object::new();
+            for (name, score) in config().blendshapes.output_names.iter().zip(b.scores()) {
+                set(&by_name, name, &JsValue::from_f64(f64::from(*score)));
+            }
+            if let (Some(head), Some(face)) = (head, face) {
+                let (w, h) = (result.image_width, result.image_height);
+                if let Some(pose) = head.pose(&face.landmarks, w, h) {
+                    for (name, v) in ["turn", "nod", "tilt"].iter().zip(pose.degrees()) {
+                        set(&by_name, name, &JsValue::from_f64(f64::from(v)));
+                    }
+                }
+                if let Some([mouth, ..]) = head.check(&face.landmarks, w, h) {
+                    let gap = f64::from(mouth.person);
+                    set(&by_name, "mouthGap", &JsValue::from_f64(gap));
+                }
+            }
+            by_name
+        });
+        let _ = Reflect::set(
+            window.as_ref(),
+            &JsValue::from_str("__mythFaceScores"),
+            &scores.map_or(JsValue::NULL, Into::into),
+        );
+    }
+
     async fn load_avatar(shared: SharedRef) {
         update(&shared, |s| s.avatar_line = "loading…".into());
         match fetch_bytes(AVATAR_FILE).await {
@@ -1311,6 +1346,7 @@ mod web {
                 score("mouthSmileRight"),
                 score("jawOpen"),
             );
+            publish_scores(&result, self.avatar.as_ref().map(|(head, _)| head));
             let (width, height) = (frame.width, frame.height);
             match self.display.as_mut() {
                 None => {

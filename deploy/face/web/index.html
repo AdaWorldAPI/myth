@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{theme}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Face mirror</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./theme/themes.css">
+    <link rel="stylesheet" href="./page.css">
+</head>
+<body>
+    <canvas id="myth-canvas"></canvas>
+    <div id="mirror"><canvas id="picture" role="img" aria-label="A face doing what yours does"></canvas></div>
+    <div id="witness-setup">
+        <div class="card">
+            <h1>Face mirror</h1>
+            <p>The face beside you does what yours does.</p>
+            <div id="witness-status" role="status">Loading…</div>
+            <p class="note">The camera picture stays in your browser. Nothing is uploaded or stored.</p>
+        </div>
+    </div>
+    <aside id="readings" class="card" aria-label="Readings" hidden>{surface}</aside>
+    <script type="module" src="./page.js"></script>
+</body>
+</html>

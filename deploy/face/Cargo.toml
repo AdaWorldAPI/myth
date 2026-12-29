@@ -1,0 +1,36 @@
+[package]
+name = "face_page"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "The face mirror as a web page: an a2ui surface over the readings, and the server that hands out the page, the models and the head."
+
+# Its own workspace: the engine does not depend on it, and it does not build the engine.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The addressed surface: frames, the client that resolves them, the themes.
+a2ui-core = { git = "https://github.com/AdaWorldAPI/a2ui-rs", branch = "main" }
+a2ui-wasm = { git = "https://github.com/AdaWorldAPI/a2ui-rs", branch = "main" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Must equal the wasm-bindgen CLI in the Dockerfile.
+wasm-bindgen = "=0.2.130"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+a2ui-theme = { git = "https://github.com/AdaWorldAPI/a2ui-rs", branch = "main" }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+tower-http = { version = "0.6", features = ["fs", "set-header"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
