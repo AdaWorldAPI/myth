@@ -81,8 +81,8 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D tiles;
 uniform vec2 atlas;
-uniform vec4 calmCell, cell[${ALL}];   // where in the atlas, and from which point of the picture
-uniform vec2 cellSize;
+uniform vec4 calmCell, crownCell, cell[${ALL}];   // where in the atlas, and from which point of the picture
+uniform vec2 cellSize, crownSize;
 in vec2 atCalm;
 in vec4 at01, at23, at45, at67, at89, at1011;
 in vec4 shareB, shareM, shareL;
@@ -92,16 +92,17 @@ vec3 seen(vec2 at, vec4 c, vec2 size) {
     vec2 q = clamp(at - c.zw, vec2(0.5), size - 0.5);
     return textureLod(tiles, (c.xy + q * SCALE) / atlas, 0.0).rgb;
 }
-/// The picture ends at the crown. Above it is the same hair, mirrored and closing
-/// into a dome, for when the head leans.
-vec2 crown(vec2 at) {
-    float up = max(-at.y, 0.0) / 90.0;
-    return vec2(270.0 + (at.x - 270.0) / sqrt(max(1.0 - up * up, 0.02)), abs(at.y));
+/// The calm picture ends at the crown. The hair above it, for when the head leans,
+/// is from a picture of the whole head; the two fade into each other below the edge.
+vec3 calm(vec2 at) {
+    vec3 c = seen(at, calmCell, vec2(512.0));
+    float above = 1.0 - smoothstep(6.0, 42.0, at.y);
+    return above > 0.0 ? mix(c, seen(at, crownCell, crownSize), above) : c;
 }
 void main() {
     vec4 rest = vec4(1.0);
     float left = 1.0 - dot(shareB + shareL + shareM, rest);
-    vec3 c = max(left, 0.0) * seen(crown(atCalm), calmCell, vec2(512.0));
+    vec3 c = max(left, 0.0) * calm(atCalm);
     float sum = max(left, 0.0);
 #define ADD(at, share, i) if (share > 0.003) { c += share * seen(at, cell[i], cellSize); sum += share; }
     ADD(at01.xy, shareB.x, 0) ADD(at01.zw, shareB.y, 1) ADD(at23.xy, shareB.z, 2) ADD(at23.zw, shareB.w, 3)
@@ -179,7 +180,7 @@ export const LENGTH = 2 * (PICTURES.length - 1);
 
 /// How far the head may lean, in degrees. A photograph from the front has no
 /// sides, and the pictures end at the crown: beyond this it would show.
-const [TURN, NOD, TILT] = [20, 8, 14];
+const [TURN, NOD, TILT] = [20, 16, 20];
 
 export async function picture(canvas) {
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
@@ -190,13 +191,13 @@ export async function picture(canvas) {
         fetch('./tiles.jpg').then(ok).then((r) => r.blob()).then((b) => createImageBitmap(b)),
     ]);
     const head = new DataView(net);
-    if (head.getUint32(0, false) !== 0x54494c32) throw new Error('tiles.net is not a net');
+    if (head.getUint32(0, false) !== 0x54494c33) throw new Error('tiles.net is not a net');
     const [points, corners, pictures] = [4, 8, 12].map((i) => head.getUint32(i, true));
     if (pictures !== PICTURES.length) throw new Error('tiles.net has other pictures');
     const FLOATS = 7;
     let from = 16;
     const next = (Kind, length) => { const v = new Kind(net, from, length); from += v.byteLength; return v; };
-    const cells = next(Float32Array, pictures * 6);
+    const cells = next(Float32Array, (pictures + 1) * 6); // the last is the crown
     const part = next(Float32Array, points * FLOATS);
     const places = next(Uint16Array, points * pictures * 2);
     const triangles = next(Uint16Array, corners);
@@ -239,6 +240,8 @@ export async function picture(canvas) {
         gl.uniform1i(at('tiles'), 0);
         gl.uniform2f(at('atlas'), image.width, image.height);
         gl.uniform4fv(at('calmCell'), cell(0));
+        gl.uniform4fv(at('crownCell'), cell(pictures));
+        gl.uniform2fv(at('crownSize'), cells.subarray(pictures * 6 + 4, pictures * 6 + 6));
         gl.uniform2fv(at('cellSize'), cells.subarray(6 + 4, 6 + 6));
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
