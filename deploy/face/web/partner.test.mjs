@@ -53,6 +53,20 @@ test('names come as a text and a feeling goes out as two bytes', () => {
     assert.equal(named('').size, 0);
 });
 
+test('a question has a number and the answer says which one it is to', () => {
+    const { partner, lines: [line] } = page();
+    line.onmessage(face(0.4, 0, NaN));
+    assert.equal(partner.asks(), 0);
+    line.onmessage(face(0.4, 0, NaN, 2));
+    assert.equal(partner.asks(), 2);
+    assert.equal(partner.explains(-145, 2), true);
+    assert.deepEqual([...line.sent[0]], [111, 255, 2]);
+    line.readyState = 3;
+    assert.equal(partner.explains(145, 2), false);
+    line.close();
+    assert.equal(partner.asks(), 0);
+});
+
 test('another connection has another number, and none has none', () => {
     const { partner, lines } = page();
     assert.equal(partner.line(), 1);

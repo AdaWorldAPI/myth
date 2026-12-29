@@ -3,11 +3,13 @@
 //
 // Little-endian. There: 52 scores as f32 in the landmarker's order and one byte
 // for where the eyes look (0 not known, 1 at the place looked at during the tap,
-// 3 away); nothing for nobody in view; two bytes, an i16, for the feeling the person says is behind their
-// face from now on, 0 for none. Back: 52 scores, the width of the pupils, the feeling
-// they take to be behind the person's face (0 for none known) and how many such
-// sayings they remember (NaN if they keep nothing), all f32; and once, as a text, the
-// names of the feelings, a number, a tab and a name on each line.
+// 3 away); nothing for nobody in view; two bytes, an i16, for the feeling the person
+// says is behind their face from now on, 0 for none; three, an i16 and a number, for
+// the feeling behind the face that question was about. Back: 52 scores, the width of
+// the pupils, the feeling they take to be behind the person's face (0 for none known),
+// how many such sayings they remember (NaN if they keep nothing) and the number of the
+// question they ask (0 for none): what was behind the face just now, all f32; and once,
+// as a text, the names of the feelings, a number, a tab and a name on each line.
 //
 // They remember a person between two visits only if the person wants it. Then this
 // page makes up a code, keeps it in this browser and sends it along as another
@@ -52,7 +54,7 @@ export function meet(address, says, news = () => {}) {
     let names = [];
     let sent;
     let feelings = new Map();
-    let [behind, remembered, deleting, wait, times] = [0, NaN, false, AGAIN_MS, 0];
+    let [behind, remembered, asks, deleting, wait, times] = [0, NaN, 0, false, AGAIN_MS, 0];
     let mine = null;
     try { mine = localStorage.getItem(PLACE); } catch { /* no storage, nobody to remember */ }
     const open = () => {
@@ -71,7 +73,7 @@ export function meet(address, says, news = () => {}) {
             }
             const face = new Float32Array(data);
             if (face.length <= CHANNELS) return;
-            [behind, remembered] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN];
+            [behind, remembered, asks] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0];
             if (!names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
             answer.mouthGap = gap(answer.jawOpen);
@@ -79,7 +81,7 @@ export function meet(address, says, news = () => {}) {
         // Gone: the page mirrors until they are back.
         socket.onclose = () => {
             if (deleting) news(false);
-            [answer, sent, behind, remembered, deleting] = [null, undefined, 0, NaN, false];
+            [answer, sent, behind, remembered, asks, deleting] = [null, undefined, 0, NaN, 0, false];
             setTimeout(open, wait);
         };
     };
@@ -94,6 +96,13 @@ export function meet(address, says, news = () => {}) {
         behind: () => behind,
         /// How many sayings they remember, NaN if they keep nothing.
         remembered: () => remembered,
+        /// The number of the question they ask, 0 for none.
+        asks: () => asks,
+        /// This feeling was behind the face that question was about; whether it went out.
+        explains(feeling, question) {
+            if (ready()) socket.send(new Uint8Array([feeling & 255, (feeling >> 8) & 255, question]));
+            return ready();
+        },
         /// The connection there is, by number, 0 while there is none. What was said on
         /// another one may not have arrived.
         line: () => (ready() ? times : 0),
