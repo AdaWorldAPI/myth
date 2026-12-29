@@ -86,6 +86,25 @@ test('nobody is known who did not ask for it', () => {
     assert.deepEqual(page(stored).lines[0].protocols[2], stored[PLACE]);
 });
 
+test('how they are with somebody is told when it changes and on every new connection', () => {
+    const { partner, lines, stored } = page();
+    lines[0].onopen();
+    assert.deepEqual([partner.way(), lines[0].sent], [1, []], 'a mirror needs no word');
+    partner.be(2);
+    partner.be(2);
+    partner.be(7);
+    assert.deepEqual([partner.way(), lines[0].sent.map((m) => [...m])], [2, [[2, 0, 0, 0]]]);
+    lines[0].onmessage(face(0.4, 0, NaN, 0));
+    assert.equal(partner.close(), NaN);
+    lines[0].onmessage(face(0.4, 0, NaN, 0, 0.5));
+    assert.equal(partner.close(), 0.5);
+    lines[0].close();
+    lines[1].onopen();
+    assert.deepEqual([[...lines[1].sent[0]], partner.close()], [[2, 0, 0, 0], NaN]);
+    assert.equal(page(stored).partner.way(), 2);
+    assert.equal(page({ 'face-page.way.1': 'x' }).partner.way(), 1);
+});
+
 test('deleted is what they say is deleted, and nothing else', () => {
     const { partner, lines: [line], news, stored, lines } = page({ [PLACE]: 'x'.repeat(32) });
     partner.forget();

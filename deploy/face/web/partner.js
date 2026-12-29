@@ -5,10 +5,13 @@
 // for where the eyes look (0 not known, 1 at the place looked at during the tap,
 // 3 away); nothing for nobody in view; two bytes, an i16, for the feeling the person
 // says is behind their face from now on, 0 for none; three, an i16 and a number, for
-// the feeling behind the face that question was about. Back: 52 scores, the width of
+// the feeling behind the face that question was about; four, a number from 1 and three
+// zeros, for how they are to be with the person: 1 mirror, 2 answer, 3 begin as well. It
+// goes out only if it is not the first. Back: 52 scores, the width of
 // the pupils, the feeling they take to be behind the person's face (0 for none known),
 // how many such sayings they remember (NaN if they keep nothing) and the number of the
-// question they ask (0 for none): what was behind the face just now, all f32; and once,
+// question they ask (0 for none): what was behind the face just now, and how close they are to the person (0 to 1), all
+// f32; and once,
 // as a text, the names of the feelings, a number, a tab and a name on each line.
 //
 // They remember a person between two visits only if the person wants it. Then this
@@ -30,6 +33,10 @@ const AGAIN_MS = 3000;
 const KEY = /^[A-Za-z0-9_-]{24,}$/;
 
 const PLACE = 'face-page.partner.1';
+const WAY = 'face-page.way.1';
+
+/// The ways they can be with somebody, by number.
+const WAYS = [1, 2, 3];
 
 /// The names as they are sent, by name.
 export const named = (text) => new Map(text.split('\n').filter(Boolean).map((l) => l.split('\t')).map(([n, name]) => [name, Number(n)]));
@@ -56,11 +63,16 @@ export function meet(address, says, news = () => {}) {
     let feelings = new Map();
     let [behind, remembered, asks, deleting, wait, times] = [0, NaN, 0, false, AGAIN_MS, 0];
     let mine = null;
-    try { mine = localStorage.getItem(PLACE); } catch { /* no storage, nobody to remember */ }
+    let [way, close] = [1, NaN];
+    try {
+        mine = localStorage.getItem(PLACE);
+        way = WAYS.find((w) => w === Number(localStorage.getItem(WAY))) ?? 1;
+    } catch { /* no storage, nobody to remember */ }
     const open = () => {
         [wait, times] = [AGAIN_MS, times + 1];
         socket = new WebSocket(address, ['face', key, ...(mine ? [mine] : [])]);
         socket.binaryType = 'arraybuffer';
+        socket.onopen = () => { if (way !== 1) tellWay(); };
         socket.onmessage = ({ data }) => {
             if (data === '') {
                 [deleting, mine] = [false, null];
@@ -74,6 +86,7 @@ export function meet(address, says, news = () => {}) {
             const face = new Float32Array(data);
             if (face.length <= CHANNELS) return;
             [behind, remembered, asks] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0];
+            close = face[CHANNELS + 4] ?? NaN;
             if (!names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
             answer.mouthGap = gap(answer.jawOpen);
@@ -81,10 +94,11 @@ export function meet(address, says, news = () => {}) {
         // Gone: the page mirrors until they are back.
         socket.onclose = () => {
             if (deleting) news(false);
-            [answer, sent, behind, remembered, asks, deleting] = [null, undefined, 0, NaN, 0, false];
+            [answer, sent, behind, remembered, asks, deleting, close] = [null, undefined, 0, NaN, 0, false, NaN];
             setTimeout(open, wait);
         };
     };
+    const tellWay = () => socket.send(new Uint8Array([way, 0, 0, 0]));
     open();
     const ready = () => socket.readyState === WebSocket.OPEN;
     return {
@@ -96,6 +110,17 @@ export function meet(address, says, news = () => {}) {
         behind: () => behind,
         /// How many sayings they remember, NaN if they keep nothing.
         remembered: () => remembered,
+        /// How they are with this person: 1 mirror, 2 answer, 3 begin as well.
+        way: () => way,
+        /// How close they are to this person, 0 to 1; NaN if they do not say.
+        close: () => close,
+        /// Be with this person that way from now on, and at the next visit.
+        be(next) {
+            if (!WAYS.includes(next) || next === way) return;
+            way = next;
+            try { localStorage.setItem(WAY, way); } catch { /* until the page is closed */ }
+            if (ready()) tellWay();
+        },
         /// The number of the question they ask, 0 for none.
         asks: () => asks,
         /// This feeling was behind the face that question was about; whether it went out.

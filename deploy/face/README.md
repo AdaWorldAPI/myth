@@ -25,6 +25,9 @@ Everything runs in the visitor's browser; the server hands out files.
   face shows what comes back instead of a copy. The page then asks the person to
   look at the face and tap once; before that, where they look counts as not known.
   Without both the page only mirrors.
+  With a partner there is a switch: *Mirror* copies, *Rapport* answers a face with
+  another one, *Social* also begins by itself. What that looks like is up to the
+  partner; the page only sends the number and keeps it in the browser.
 - `web/own.js` learns the person's face in 40 seconds: how it reads at rest
   from every angle, and how far each expression goes. From then on the readings
   and the face go by that person's own range. It stays in the browser. Test:

@@ -25,9 +25,10 @@ export function traits(scores, mouthGap, lean) {
         0.6 * ramp(both('mouthUpperUpLeft', 'mouthUpperUpRight'), 0.1, 0.7),
         0.35 * ramp(both('eyeSquintLeft', 'eyeSquintRight'), 0.3, 0.6),
         0.85 * shut[0], 0.85 * shut[1],
+        0.5 * (ramp(s('eyeBlinkLeft') - s('eyeBlinkRight'), 0.12, 0.3) - ramp(s('eyeBlinkRight') - s('eyeBlinkLeft'), 0.12, 0.3)),
         ramp(s('browInnerUp'), 0.05, 0.98), ramp(s('browOuterUpLeft') - s('browOuterUpRight'), 0.35, 0.85),
         ramp(both('browDownLeft', 'browDownRight'), 0.2, 0.45),
-        1.2 * Math.sqrt(clamp((mouthGap || 0) / 0.32, 0, 1.2)),
+        1.2 * Math.sqrt(clamp(((mouthGap || 0) - 0.005) / 0.315, 0, 1.2)), // closed lips read up to 0.005
         1.1 * ramp(s('mouthPucker'), 0.55, 0.95),
         0.7 * open * ramp(both('eyeLookInLeft', 'eyeLookOutRight'), 0.25, 0.75),
         0.7 * open * ramp(both('eyeLookInRight', 'eyeLookOutLeft'), 0.25, 0.8),
@@ -41,7 +42,7 @@ const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
 
 /// How much closer another photograph must be to take over: without it two that are
 /// equally close would flicker.
-const HOLD = 0.06;
+const HOLD = 0.03;
 
 /// Which photograph to show for `now`, when `shown` is on the screen.
 export function closest(all, now, shown) {

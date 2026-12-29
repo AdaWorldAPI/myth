@@ -223,6 +223,21 @@ if (partner) {
     setInterval(guess, 200);
 }
 
+/// Mirror, rapport or social. While they answer, the meter fills with closeness; once it
+/// is full they go on to the third by themselves.
+const ways = document.getElementById('ways');
+const closeness = ways.querySelector('meter');
+if (partner) {
+    ways.addEventListener('change', (e) => partner.be(Number(e.target.value)));
+    ways.addEventListener('pointerdown', (e) => e.stopPropagation());
+    ways.querySelector(`[value="${partner.way()}"]`).checked = true;
+    setInterval(() => {
+        ways.hidden = !partner.line();
+        closeness.hidden = partner.way() !== 2 || Number.isNaN(partner.close());
+        if (!closeness.hidden) closeness.value = partner.close();
+    }, 200);
+}
+
 async function tell() {
     const name = field.value.trim();
     const number = partner.feelings().get(name);

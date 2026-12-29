@@ -46,9 +46,15 @@ test('from each step to the next nothing else is seen in between', () => {
     }
 });
 
+test('half a wink and a smile that is over are seen as what they are', () => {
+    assert.ok(shows({ eyeBlinkLeft: 0.32 }).startsWith('wink'));
+    const smile = faces.findIndex((p) => p.name === 'smile 1');
+    assert.equal(faces[closest(all, traits({ eyeSquintLeft: 0.35, eyeSquintRight: 0.35 }, 0, [0, 0, 0]), smile)].name, 'calm');
+});
+
 test('two that are almost as close do not flicker', () => {
-    assert.equal(closest([[0], [1]], [0.52], 0), 0);
-    assert.equal(closest([[0], [1]], [0.52], undefined), 1);
+    assert.equal(closest([[0], [1]], [0.51], 0), 0);
+    assert.equal(closest([[0], [1]], [0.51], undefined), 1);
     assert.equal(closest([[0], [1]], [0.6], 0), 1);
 });
 
