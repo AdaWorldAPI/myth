@@ -6,11 +6,15 @@
 // 3 away); nothing for nobody in view; two bytes, an i16, for the feeling the person
 // says is behind their face from now on, 0 for none; three, an i16 and a number, for
 // the feeling behind the face that question was about; four, a number from 1 and three
-// zeros, for the mode: 1 mirror, 2 respond, 3 interact, sent only if it is not the first.
+// zeros, for the mode: 1 mirror, 2 respond, 3 interact, sent only if it is not the first;
+// five for the game: 1, 1 or 0 for in or out, and three zeros; or 2, an i16 and a u16, for
+// the feeling that went with the moment of that number.
 // Back: 52 scores, the width of the pupils, the feeling taken to be behind the person's
 // face (0 for none known), how many such sayings are stored (NaN if none ever are), the
 // number of an open question (0 for none): what was behind the face just now, whether
-// words are taken (1), and how far mode 2 is on the way to mode 3 (0 to 1), all f32; and
+// words are taken (1), how far mode 2 is on the way to mode 3 (0 to 1), how it is with a
+// game (0 there is none, 1 not in it, 2 on the way, 3 in it), the number of a moment of the
+// game that has no feeling yet (0 for none) and what stood out in it, all f32; and
 // once, as a text, the names of the feelings, a number, a tab and a name on each line.
 //
 // To a responder that takes words, what the person says goes as a text. The answer comes
@@ -70,6 +74,7 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
     let [behind, remembered, asks, words, deleting, wait, times] = [0, NaN, 0, false, false, AGAIN_MS, 0];
     let mine = null;
     let [way, progress] = [1, NaN];
+    let [game, moment, joined] = [0, null, false];
     try {
         mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
         way = WAYS.find((w) => w === Number(localStorage.getItem(WAY))) ?? 1;
@@ -78,7 +83,10 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
         [wait, times] = [AGAIN_MS, times + 1];
         socket = new WebSocket(address, ['face', key, ...(mine ? [mine] : [])]);
         socket.binaryType = 'arraybuffer';
-        socket.onopen = () => { if (way !== 1) tellWay(); };
+        socket.onopen = () => {
+            if (way !== 1) tellWay();
+            if (joined) tellGame();
+        };
         socket.onmessage = ({ data }) => {
             if (data === '') {
                 [deleting, mine] = [false, null];
@@ -94,6 +102,8 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
             if (face.length <= CHANNELS) return;
             [behind, remembered, asks, words] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0, face[CHANNELS + 4] === 1];
             progress = face[CHANNELS + 5] ?? NaN;
+            game = face[CHANNELS + 6] || 0;
+            moment = face[CHANNELS + 7] ? { number: face[CHANNELS + 7], what: face[CHANNELS + 8] } : null;
             if (!names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
         };
@@ -101,10 +111,12 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
         socket.onclose = () => {
             if (deleting) news(false);
             [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
+            [game, moment] = [0, null];
             setTimeout(open, wait);
         };
     };
     const tellWay = () => socket.send(new Uint8Array([way, 0, 0, 0]));
+    const tellGame = () => socket.send(new Uint8Array([1, joined ? 1 : 0, 0, 0, 0]));
     open();
     const ready = () => socket.readyState === WebSocket.OPEN;
     return {
@@ -132,6 +144,20 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
         /// This feeling was behind the face that question was about; whether it went out.
         explains(feeling, question) {
             if (ready()) socket.send(new Uint8Array([feeling & 255, (feeling >> 8) & 255, question]));
+            return ready();
+        },
+        /// How it is with a game: 0 there is none, 1 they are not in it, 2 on the way, 3 in it.
+        game: () => game,
+        /// Go into the game or out of it. After a lost connection it is asked for again.
+        plays(on) {
+            joined = on;
+            if (ready()) tellGame();
+        },
+        /// A moment of the game without a feeling yet, `{ number, what }`, or null.
+        moment: () => moment,
+        /// This feeling went with the moment of that number; whether it went out.
+        felt(feeling, number) {
+            if (ready()) socket.send(new Uint8Array([2, feeling & 255, (feeling >> 8) & 255, number & 255, number >> 8]));
             return ready();
         },
         /// Whether they take words. To somebody who does not, none may be sent.

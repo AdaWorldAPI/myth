@@ -206,16 +206,22 @@ heard = (gone) => {
 /// The question they asked, and on which connection. It stays while the person is at it.
 let [question, asked] = [0, 0];
 
+/// A moment of the game they would like a feeling for, on the same terms.
+let [moment, happened] = [null, 0];
+/// What stood out in it, by its number.
+const MOMENTS = [, 'I got you', 'You got me', 'That was close', 'I found something', 'I lost something', 'We did that together'];
+
 function guess() {
     if (feeling.hidden) return;
     const at = feeling.firstElementChild.open && (field.value || document.activeElement === field);
     if (responder.asks()) [question, asked] = [responder.asks(), responder.line()];
     else if (!at || responder.line() !== asked) question = 0;
+    if (!at || (moment && responder.line() !== happened)) [moment, happened] = [responder.moment(), responder.line()];
     const n = responder.behind();
     const name = [...responder.feelings()].find(([, v]) => v === Math.abs(n))?.[0];
-    const text = question ? 'What was behind that face?' : name ? `I think: ${n < 0 ? 'the opposite of ' : ''}${name}` : 'What is behind your face?';
+    const text = question ? 'What was behind that face?' : moment ? `${MOMENTS[moment.what] ?? 'Something happened'}! What does that feel like?` : name ? `I think: ${n < 0 ? 'the opposite of ' : ''}${name}` : 'What is behind your face?';
     if (head.textContent !== text) head.textContent = text;
-    show.textContent = question ? 'Answer' : 'Show it';
+    show.textContent = question || moment ? 'Answer' : 'Show it';
     memory.textContent = responder.known() ? 'Forget me' : 'Remember me';
     const count = responder.remembered();
     if (!responder.known()) note.textContent = 'I forget what you show me when you go.';
@@ -240,6 +246,26 @@ if (responder) {
     }, 200);
 }
 
+/// The game, if the service has one.
+const game = document.getElementById('game');
+const [join, state] = [game.querySelector('button'), game.querySelector('p')];
+if (responder) {
+    let [wanted, since] = [false, 0];
+    join.addEventListener('click', () => {
+        [wanted, since] = [!wanted, performance.now()];
+        responder.plays(wanted);
+    });
+    setInterval(() => {
+        const now = responder.game();
+        game.hidden = !now && !wanted;
+        join.textContent = wanted ? 'Stop playing' : 'Play';
+        // Asked for and still not on the way: somebody else is in it.
+        const taken = now === 1 && performance.now() - since > 2000;
+        const text = !wanted ? '' : now === 3 ? 'I am in the game.' : taken ? 'Somebody else is playing. Stop and try again later.' : 'Looking for the game…';
+        if (state.textContent !== text) state.textContent = text;
+    }, 200);
+}
+
 async function tell() {
     const name = field.value.trim();
     const number = responder.feelings().get(name);
@@ -249,6 +275,13 @@ async function tell() {
         [question, field.value] = [0, ''];
         feeling.firstElementChild.open = false;
         if (responder.line() === asked && responder.explains(number, to)) return instead(`Thank you. That was ${name}.`, 'Good', null, rest);
+        return instead('The connection is gone, so I did not get it.', 'Close', null, rest);
+    }
+    if (moment) {
+        const { number: which } = moment;
+        [moment, field.value] = [null, ''];
+        feeling.firstElementChild.open = false;
+        if (responder.line() === happened && responder.felt(number, which)) return instead(`Thank you. That feels like ${name}.`, 'Good', null, rest);
         return instead('The connection is gone, so I did not get it.', 'Close', null, rest);
     }
     const line = responder.line();
@@ -317,7 +350,7 @@ if (responder && await present()) {
 }
 
 // A tap on these is not the "I look into the camera" tap.
-for (const place of [box, lesson, feeling, talk]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
+for (const place of [box, lesson, feeling, talk, game]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
 
 // The first time, offer it as soon as there is a face.
 if (!known) {
