@@ -77,6 +77,20 @@ impl LayerKind {
     pub fn depth(self) -> usize {
         Self::ALL.iter().position(|&k| k == self).unwrap_or(0)
     }
+
+    /// Whether it lies on the face in the image, not in the panel.
+    #[must_use]
+    pub fn on_face(self) -> bool {
+        matches!(
+            self,
+            Self::Roi
+                | Self::FaceBox
+                | Self::Contours
+                | Self::MeshPoints
+                | Self::IrisContours
+                | Self::IrisPoints
+        )
+    }
 }
 
 /// Colours (linear RGBA, unlit) and stroke sizes in canvas pixels.
@@ -536,6 +550,17 @@ impl OverlayBuilder {
     #[must_use]
     pub fn build_avatar(&self, result: &FaceLandmarkerResult, lines: &[String]) -> FaceOverlay {
         self.build_panel(result, Some(lines))
+    }
+
+    /// The overlay of one result without anything of the panel: for a page that
+    /// shows the numbers itself.
+    #[must_use]
+    pub fn build_face(&self, result: &FaceLandmarkerResult) -> FaceOverlay {
+        let mut overlay = self.build_avatar(result, &[]);
+        for layer in overlay.layers.iter_mut().filter(|l| !l.kind.on_face()) {
+            layer.quads.clear();
+        }
+        overlay
     }
 
     /// The panel below `lines` text lines of [`Self::build_avatar`].

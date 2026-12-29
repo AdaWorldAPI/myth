@@ -94,38 +94,52 @@ export async function picture(canvas) {
     const [points, corners] = [head.getUint32(4, true), head.getUint32(8, true)];
     const FLOATS = 19;
 
-    const program = gl.createProgram();
-    for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, text);
-        gl.compileShader(shader);
-        gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-    gl.useProgram(program);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(net, 12, points * FLOATS * 4), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(net, 12 + points * FLOATS * 4, corners * 2), gl.STATIC_DRAW);
-    [4, 4, 4, 4, 3].forEach((size, i) => {
-        gl.enableVertexAttribArray(i);
-        gl.vertexAttribPointer(i, size, gl.FLOAT, false, FLOATS * 4, i * 16);
-    });
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
-    const at = (name) => gl.getUniformLocation(program, name);
-    const [shut, smile, parted, turn] = ['shut', 'smile', 'parted', 'turn'].map(at);
+    let shut, smile, parted, turn;
+    let shown = [];
+    const prepare = () => {
+        const program = gl.createProgram();
+        for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, text);
+            gl.compileShader(shader);
+            gl.attachShader(program, shader);
+        }
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+        gl.useProgram(program);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(net, 12, points * FLOATS * 4), gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(net, 12 + points * FLOATS * 4, corners * 2), gl.STATIC_DRAW);
+        [4, 4, 4, 4, 3].forEach((size, i) => {
+            gl.enableVertexAttribArray(i);
+            gl.vertexAttribPointer(i, size, gl.FLOAT, false, FLOATS * 4, i * 16);
+        });
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+        const at = (name) => gl.getUniformLocation(program, name);
+        [shut, smile, parted, turn] = ['shut', 'smile', 'parted', 'turn'].map(at);
+        shown = [];
+    };
+    prepare();
+    // A phone takes the graphics memory of a page in the background and gives it back empty.
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', prepare);
 
     /// Draw. `turned` is yaw, pitch and roll in degrees; a photograph from the
     /// front carries only a small turn.
+    /// Nothing is drawn while nothing moves by as much as could be seen.
     return (m, turned = [0, 0, 0]) => {
         const size = Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2));
+        const parts = [m.laugh, m.open, ...m.smile, ...m.shut].map((v) => Math.round(v * 1000));
+        const next = [size, ...parts, ...turned.map((v) => Math.round((v || 0) * 50))];
+        if (next.every((v, i) => v === shown[i])) return;
+        shown = next;
         if (canvas.width !== size) canvas.width = canvas.height = size;
         gl.viewport(0, 0, size, size);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

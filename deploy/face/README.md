@@ -21,6 +21,10 @@ Everything runs in the visitor's browser; the server hands out files.
 - The landmarker is the one of `crates/myth_face_overlay` (see its
   `face_landmarker_witness` example), which also measures how the head turns.
 
+On a phone held upright the face is above the camera picture and the readings
+are folded away. The page keeps the screen on, draws the face only when it
+moves, and needs a browser with WebGL2 and wasm SIMD (Safari 16.4 and later).
+
 Build and run: `docker build -f deploy/face/Dockerfile -t face .` in the
 repository root, then `docker run -p 8080:8080 face`. A camera needs `https`
 or `localhost`.
@@ -31,4 +35,5 @@ Little-endian: `TIL1`, the number of points, the number of triangle corners
 (`u32`), then 19 `f32` per point: its place in the six pictures (x, y in a
 512 x 512 tile), depth, opening (1 mouth, 2 eye), weight of the right and the
 left eyelid, the person's left side, how far it turns with the head, and how
-far it belongs to the face; then the corners (`u16`).
+far it belongs to the face; then the corners (`u16`). The teeth and the eyes
+reach 3 points under the lips and the lids, so that a turned head shows no gap.

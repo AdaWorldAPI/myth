@@ -368,6 +368,28 @@ fn the_head_view_keeps_the_face_and_frees_the_panel() {
 }
 
 #[test]
+fn a_view_that_only_measures_draws_the_face_and_no_panel() {
+    let channels = BlendshapeChannels::from_config(&BlendshapesConfig::float16_v1());
+    let whole = OverlayLayout::split(CANVAS_W, CANVAS_H, 0.0);
+    let b = OverlayBuilder::new(whole, channels);
+    let r = common::detected();
+    let (o, plain) = (b.build_face(&r), b.build(&r));
+    // The image has the whole canvas.
+    assert_eq!(o.layout.image_region, Rect::new(0.0, 0.0, 1000.0, 500.0));
+    assert_eq!(o.faces, plain.faces, "the face is drawn as before");
+    assert_eq!(o.status.state, TrackingState::Valid);
+    for k in LayerKind::ALL {
+        let expected = if k.on_face() && k != LayerKind::Roi {
+            count(&plain, k)
+        } else {
+            0
+        };
+        assert_eq!(count(&o, k), expected, "{k:?}");
+    }
+    assert!(count(&o, LayerKind::MeshPoints) > 0 && count(&plain, LayerKind::Text) > 0);
+}
+
+#[test]
 fn the_head_stands_beside_the_person_inside_its_room() {
     let b = builder();
     let (d, room) = (b.display(FRAME_W, FRAME_H), b.avatar_region(7));
