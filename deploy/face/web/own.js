@@ -19,14 +19,24 @@ export const STEPS = [
 export const READY_MS = 1500;
 
 /// The channels that are learned, and what the face on the page needs as their
-/// full strength: the pictures' own reading, or 1 where no picture shows it.
+/// full strength: what the landmarker reads on the picture that shows it.
 const FULL = {
     mouthSmileLeft: 0.56, mouthSmileRight: 0.56, mouthUpperUpLeft: 0.745, mouthUpperUpRight: 0.745,
-    mouthGap: 0.112, jawOpen: 1, mouthPucker: 1,
-    browInnerUp: 1, browOuterUpLeft: 1, browOuterUpRight: 1, browDownLeft: 1, browDownRight: 1,
+    mouthGap: 0.56, jawOpen: 0.87, mouthPucker: 1,
+    browInnerUp: 0.88, browOuterUpLeft: 0.95, browOuterUpRight: 0.95, browDownLeft: 0.36, browDownRight: 0.36,
 };
 /// Lids have no step, nobody reads with closed eyes: only their rest is learned.
 const LIDS = ['eyeBlinkLeft', 'eyeBlinkRight'];
+/// Neither have these; their rest becomes that of the face on the page, which is
+/// the number here. Where the eyes look is among them: in the first step they stay
+/// on the screen while the head moves, so that is what looking at the page reads as.
+const REST = {
+    eyeLookUpLeft: 0.14, eyeLookUpRight: 0.11, eyeLookDownLeft: 0.05, eyeLookDownRight: 0.07,
+    eyeLookInLeft: 0.01, eyeLookInRight: 0.15, eyeLookOutLeft: 0.18, eyeLookOutRight: 0.03,
+    eyeSquintLeft: 0.42, eyeSquintRight: 0.17, eyeWideLeft: 0, eyeWideRight: 0,
+    mouthStretchLeft: 0, mouthStretchRight: 0, mouthFrownLeft: 0, mouthFrownRight: 0,
+    mouthShrugLower: 0.04, mouthRollLower: 0, mouthRollUpper: 0, mouthLeft: 0, mouthRight: 0,
+};
 /// What an open eye may read as before it counts as half shut.
 const OPEN_EYE = 0.1;
 /// An expression that moves its channel by less than this share of full
@@ -74,7 +84,7 @@ export function learn(steps) {
         return [quantile(v, 0.02), quantile(v, 0.98), quantile(v, 0.5)];
     });
     const known = { seen, rest: {}, noise: {}, top: {}, unread: [] };
-    for (const name of [...Object.keys(FULL), ...LIDS]) {
+    for (const name of [...Object.keys(FULL), ...LIDS, ...Object.keys(REST)]) {
         const read = calm.filter((s) => Number.isFinite(s[name]));
         if (read.length < 12) continue;
         // A blink or a twitch is not the face at rest.
@@ -108,6 +118,10 @@ export function own(scores, known) {
             continue;
         }
         const over = Math.max(0, scores[name] - at(rest, x) - known.noise[name]);
+        if (name in REST) {
+            next[name] = Math.min(1, over + REST[name]);
+            continue;
+        }
         const top = known.top[name];
         next[name] = Math.min(FULL[name], top ? over / (top - known.noise[name]) * FULL[name] : over);
     }
@@ -117,7 +131,7 @@ export function own(scores, known) {
 /// How strong an expression is, `0..=1` of the person's own strongest.
 export const share = (scores, name, known) => (known?.rest[name] && FULL[name] ? scores[name] / FULL[name] : scores[name]);
 
-const PLACE = 'face-page.own.1';
+const PLACE = 'face-page.own.2';
 
 /// What was learned stays in this browser.
 export function remember(known) {

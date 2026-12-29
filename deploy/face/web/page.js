@@ -4,7 +4,7 @@
 import startMirror from './pkg/face_landmarker_witness.js';
 import startPanel, { Panel } from './panel/face_page.js';
 import { meet } from './partner.js';
-import { mix, picture } from './picture.js';
+import { flat, LENGTH, mix, picture, unflat } from './picture.js';
 import { learn, own, READY_MS, recall, remember, share, STEPS } from './own.js';
 
 const box = document.getElementById('readings');
@@ -37,21 +37,19 @@ function readings() {
 }
 
 function move(draw) {
-    const flat = (m, t) => [m.laugh, m.open, ...m.smile, ...m.shut, ...t];
-    let now = flat(mix({}, 0), [0, 0, 0]);
+    let now = Array(LENGTH + 3).fill(0);
     let last = performance.now();
     const frame = (time) => {
         const scores = readings();
         partner?.sees(scores);
         if (scores) {
             const face = partner?.answers() ?? scores;
-            const goal = flat(mix(face, face.mouthGap), [scores.turn, scores.nod - (known?.seen[0][2] ?? UPRIGHT), scores.tilt].map((v) => v || 0));
+            const goal = [...flat(mix(face, face.mouthGap)), ...[scores.turn, scores.nod - (known?.seen[0][2] ?? UPRIGHT), scores.tilt].map((v) => v || 0)];
             const step = 1 - Math.exp(-Math.max(0, time - last) / GLIDE_MS);
             now = now.map((v, i) => v + (goal[i] - v) * step);
         }
         last = time;
-        const [laugh, open, sl, sr, el, er, ...turned] = now;
-        draw({ laugh, open, smile: [sl, sr], shut: [el, er] }, turned);
+        draw(unflat(now), now.slice(LENGTH));
         requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
