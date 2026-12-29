@@ -26,8 +26,9 @@ function page(stored = {}) {
     const news = [];
     const waits = [];
     globalThis.setTimeout = (f, ms) => { waits.push(ms); f(); };
-    const partner = meet('wss://her.example/face', () => {}, (gone) => news.push(gone));
-    return { partner, lines, news, waits, stored };
+    const answers = [];
+    const partner = meet('wss://her.example/face', () => {}, (gone) => news.push(gone), (text) => answers.push(text));
+    return { partner, lines, news, waits, stored, answers };
 }
 const names = Array.from({ length: 52 }, (_, i) => (i === 25 ? 'jawOpen' : 'c' + i));
 const seen = Object.fromEntries(names.map((n) => [n, 0.5]));
@@ -65,6 +66,18 @@ test('a question has a number and the answer says which one it is to', () => {
     assert.equal(partner.explains(145, 2), false);
     line.close();
     assert.equal(partner.asks(), 0);
+});
+
+test('words go only to somebody who takes them, and an answer is no name', () => {
+    const { partner, lines: [line], news, answers } = page();
+    line.onmessage(face(0.4, 0, NaN, 0));
+    assert.deepEqual([partner.listens(), partner.tells('hello'), line.sent.length], [false, false, 0]);
+    line.onmessage(face(0.4, 0, NaN, 0, 1));
+    assert.deepEqual([partner.listens(), partner.tells('hello'), line.sent], [true, true, ['hello']]);
+    line.onmessage({ data: JSON.stringify('1\tHi, "you"') });
+    assert.deepEqual([answers, news.length, partner.feelings().size], [['1\tHi, "you"'], 0, 0]);
+    line.close();
+    assert.deepEqual([partner.listens(), partner.tells('hello')], [false, false]);
 });
 
 test('another connection has another number, and none has none', () => {

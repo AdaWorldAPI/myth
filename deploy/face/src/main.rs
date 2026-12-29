@@ -50,7 +50,10 @@ mod server {
     const PAGE: &str = include_str!("../web/index.html");
 
     /// Without these the page cannot work.
-    const NEEDED: [&str; 13] = [
+    const NEEDED: [&str; 16] = [
+        "ears.js",
+        "ears-tap.js",
+        "ears-worker.js",
         "own.js",
         "page.js",
         "partner.js",
@@ -106,8 +109,8 @@ mod server {
             .replace("{theme}", THEME)
             .replace("{surface}", &empty)
             .replace("{partner}", partner);
-        // The camera is for this page alone, and nothing is fetched from or
-        // sent to another host.
+        // Camera and microphone are for this page alone, and nothing is fetched
+        // from or sent to another host.
         let policy = format!(
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
              style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
@@ -120,7 +123,7 @@ mod server {
             (header::REFERRER_POLICY, "no-referrer"),
             (
                 HeaderName::from_static("permissions-policy"),
-                "camera=(self), microphone=(), geolocation=()",
+                "camera=(self), microphone=(self), geolocation=()",
             ),
             (header::CONTENT_SECURITY_POLICY, policy.as_str()),
         ];
@@ -209,7 +212,7 @@ mod server {
             let r = ask(&app, "/pkg/face_landmarker_witness_bg.wasm").await;
             assert_eq!(r.headers()[header::CONTENT_TYPE], "application/wasm");
             let policy = r.headers()["permissions-policy"].to_str().unwrap();
-            assert!(policy.starts_with("camera=(self)"));
+            assert_eq!(policy, "camera=(self), microphone=(self), geolocation=()");
             for (uri, status) in [
                 ("/theme/themes.css", StatusCode::OK),
                 ("/theme/../Cargo.toml", StatusCode::NOT_FOUND),

@@ -5,6 +5,7 @@ import startMirror from './pkg/face_landmarker_witness.js';
 import startPanel, { Panel } from './panel/face_page.js';
 import { meet } from './partner.js';
 import { flat, LENGTH, mix, picture, unflat } from './picture.js';
+import { ears, present } from './ears.js';
 import { learn, own, READY_MS, recall, remember, share, STEPS } from './own.js';
 
 const box = document.getElementById('readings');
@@ -20,7 +21,8 @@ startMirror().catch((e) => { status.textContent = 'The mirror did not load: ' + 
 
 /// Somebody who answers with a face of their own, if there is one.
 let heard = () => {}; // until there is something to show it in
-const partner = meet(document.body.dataset.partner, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone));
+let answered = () => {};
+const partner = meet(document.body.dataset.partner, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text));
 
 /// How long the picture takes to go most of the way to a new reading: short
 /// enough not to be seen as delay, long enough to hide the steps between.
@@ -253,8 +255,45 @@ show.addEventListener('click', tell);
 field.addEventListener('focus', () => { field.value = ''; });
 memory.addEventListener('click', rememberMe);
 
+/// Talking: what the person says is written down here, in the page, and only the text
+/// goes to the partner.
+const talk = document.getElementById('talk');
+const [mouth, words] = [talk.querySelector('button'), talk.querySelector('p')];
+const DOES = { off: '', loading: 'One moment, I am getting my ears…', listening: 'I am listening.', speaking: 'I hear you…', writing: 'I hear you…' };
+if (partner && await present()) {
+    let [on, does, last] = [false, '', []];
+    const show = () => {
+        const text = [...last, does].filter(Boolean).join('\n');
+        if (words.textContent !== text) words.textContent = text;
+    };
+    const hearing = ears((how) => {
+        does = DOES[how] ?? how;
+        if (!(how in DOES) || how === 'off') on = false;
+        mouth.textContent = on ? 'Stop' : 'Talk';
+        show();
+    }, (text) => {
+        last = [`You: ${text}`];
+        if (!partner.tells(text)) last.push('The connection is gone, so I did not get it.');
+        show();
+    });
+    answered = (text) => {
+        last = [...last.slice(-1), text];
+        show();
+    };
+    mouth.addEventListener('click', () => {
+        on = !on;
+        if (on) hearing.start();
+        else hearing.stop();
+    });
+    // Nobody listens in a page that is not looked at.
+    document.addEventListener('visibilitychange', () => { if (on && document.visibilityState !== 'visible') hearing.stop(); });
+    setInterval(() => {
+        talk.hidden = !partner.listens() && !on;
+    }, 200);
+}
+
 // A tap on these is not the "I look into the camera" tap.
-for (const place of [box, lesson, feeling]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
+for (const place of [box, lesson, feeling, talk]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
 
 // The first time, offer it as soon as there is a face.
 if (!known) {

@@ -16,6 +16,14 @@ Everything runs in the visitor's browser; the server hands out files.
   face shows what comes back instead of a copy. The page then asks the person to
   look at the face and tap once; before that, where they look counts as not known.
   Without both the page only mirrors.
+- `web/ears.js` writes down what the person says, if the partner takes words and
+  the person taps "Talk". A small model for English speech
+  ([Moonshine tiny](https://huggingface.co/UsefulSensors/moonshine-tiny), MIT,
+  run by [transformers.js](https://github.com/huggingface/transformers.js),
+  Apache-2.0) does it in the page: the sound never leaves the browser, only the
+  text goes to the partner. It is about 40 MB and is loaded at the first tap.
+  `ears.sh <site>` fetches it, pinned and checked; without it the page has no
+  ears. Test: `node --test deploy/face/web/ears.test.mjs`.
 - `web/own.js` learns the person's face in 40 seconds: how it reads at rest
   from every angle, and how far each expression goes. From then on the readings
   and the face go by that person's own range. It stays in the browser. Test:
