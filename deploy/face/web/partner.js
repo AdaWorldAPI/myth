@@ -14,9 +14,17 @@ const GAP_PER_JAW = 1.45;
 
 const AGAIN_MS = 3000;
 
+/// What a key looks like. Anything else would make the browser refuse the
+/// connection with an exception.
+const KEY = /^[A-Za-z0-9_-]{24,}$/;
+
 export function meet(address, says) {
     const key = new URLSearchParams(location.hash.slice(1)).get('partner');
     if (!address || !key) return null;
+    if (!KEY.test(key)) {
+        says('The camera picture stays in your browser. The key in the address is not one, so the page only mirrors.');
+        return null;
+    }
     says(`The camera picture stays in your browser. How your face moves, 52 numbers a frame, goes to ${new URL(address).host}, because you opened the page with its key.`);
     let socket;
     let answer = null;
