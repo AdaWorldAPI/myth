@@ -70,11 +70,16 @@ export function ears(says, heard) {
         [stream, context] = [];
         says('off');
     };
-    /// The model stays loaded once it is.
-    const ready = () => new Promise((done, failed) => {
-        if (worker) return done();
+    /// The model stays loaded once it is, and there is only one, however often this is
+    /// started before.
+    let loading;
+    const ready = () => loading ??= new Promise((done, failed) => {
         const w = new Worker('./ears-worker.js', { type: 'module' });
-        const gone = (e) => { w.terminate(); failed(new Error(e.data?.error ?? 'what I hear with did not load')); };
+        const gone = (e) => {
+            w.terminate();
+            loading = undefined;
+            failed(new Error(e.data?.error ?? 'what I hear with did not load'));
+        };
         w.onerror = gone;
         w.onmessage = (e) => {
             if (e.data.error) return gone(e);

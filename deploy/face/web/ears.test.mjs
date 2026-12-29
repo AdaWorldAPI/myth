@@ -1,7 +1,7 @@
 // node --test
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Cutter, FRAME } from './ears.js';
+import { Cutter, ears, FRAME } from './ears.js';
 
 /// Sound of this loudness for so many frames: a voice, or a room.
 let phase = 0;
@@ -57,4 +57,49 @@ test('what was forgotten is not heard later', () => {
     [...room, ...word].forEach((f) => cutter.hears(f));
     cutter.forget();
     assert.ok(pause.every((f) => !cutter.hears(f)));
+});
+
+test('stopped and started again while the model loads, there is one model and it is heard', async () => {
+    const [workers, taps, heard] = [[], [], []];
+    const now = { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } };
+    Object.defineProperty(globalThis, 'navigator', { value: now, configurable: true });
+    globalThis.Worker = class {
+        constructor() { workers.push(this); }
+        terminate() {}
+        postMessage({ of }) { this.onmessage({ data: { text: 'hello', of } }); }
+    };
+    globalThis.AudioContext = class {
+        audioWorklet = { addModule: async () => {} };
+        createMediaStreamSource = () => ({ connect() {} });
+        async resume() {}
+        close() {}
+    };
+    globalThis.AudioWorkletNode = class {
+        port = {};
+        constructor() { taps.push(this.port); }
+    };
+    const settle = () => new Promise((done) => setTimeout(done, 5));
+    const hearing = ears(() => {}, (text) => heard.push(text));
+    hearing.start();
+    await settle();
+    hearing.stop();
+    hearing.start();
+    await settle();
+    // Whichever loads first, the others come later.
+    for (const worker of workers.toReversed()) {
+        worker.onmessage({ data: { ready: true } });
+        await settle();
+    }
+    assert.deepEqual([workers.length, taps.length], [1, 1]);
+    for (const data of [...room, ...word, ...pause]) taps[0].onmessage({ data });
+    assert.deepEqual(heard, ['hello']);
+    // One that did not load is asked for again.
+    const again = ears(() => {}, () => {});
+    again.start();
+    await settle();
+    workers[1].onmessage({ data: { error: 'no' } });
+    await settle();
+    again.start();
+    await settle();
+    assert.equal(workers.length, 3);
 });
