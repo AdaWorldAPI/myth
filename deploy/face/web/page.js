@@ -9,6 +9,9 @@ import { mix, picture } from './picture.js';
 const box = document.getElementById('readings');
 const status = document.getElementById('witness-status');
 const canvas = document.getElementById('picture');
+// On a phone the readings would lie over the person's own face: a tap opens them.
+box.firstElementChild.open = matchMedia('(min-width: 60rem) and (min-height: 32rem)').matches;
+
 const mirrored = new URLSearchParams(location.search).get('mirror') !== '0';
 canvas.classList.toggle('mirrored', mirrored);
 
@@ -66,6 +69,15 @@ function refresh() {
     }
 }
 setInterval(refresh, 100);
+
+/// A phone left alone while somebody makes faces at it would switch its screen
+/// off. The browser gives the lock back whenever the page is hidden.
+async function stayAwake() {
+    if (document.visibilityState !== 'visible') return;
+    await navigator.wakeLock?.request('screen').catch(() => {}); // refused on a low battery
+}
+document.addEventListener('visibilitychange', stayAwake);
+stayAwake();
 
 box.addEventListener('click', (e) => {
     const button = e.target.closest('[data-action-ordinal]');

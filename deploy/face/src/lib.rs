@@ -188,9 +188,9 @@ mod tests {
     #[test]
     fn a_click_is_an_address_and_switches_there_and_back() {
         let s = Surface::default();
-        let start = "?models=/models&view=head";
+        let start = "?models=/models&view=measure";
         let off = act(&s.invoke(0), start).unwrap();
-        assert_eq!(off, "?models=/models&view=head&mirror=0");
+        assert_eq!(off, "?models=/models&view=measure&mirror=0");
         assert_eq!(act(&s.invoke(0), &off).unwrap(), start);
         assert_eq!(act(&s.invoke(1), start), None, "no such action");
         assert_eq!(act(b"nonsense", start), None);

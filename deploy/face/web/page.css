@@ -1,31 +1,39 @@
 html, body {
     margin: 0;
     height: 100%;
+    height: 100dvh; /* what is left of the screen beside a phone's address bar */
     overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation; /* a double tap is two taps, not a zoom */
+    -webkit-text-size-adjust: 100%;
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font, system-ui, sans-serif);
 }
 
+/* The camera picture. */
 #myth-canvas {
-    width: 100%;
+    position: fixed;
+    inset: 0;
+    width: 60%;
     height: 100%;
     display: block;
 }
 
-/* Covers the panel the engine draws at 60 % of the width. */
 #mirror {
     position: fixed;
     inset: 0 0 0 60%;
     overflow: hidden;
 }
 
-/* The picture is square; it fills the panel and keeps the face in the middle. */
+/* The picture is square; it fills the panel and keeps the face, which is
+   1.5 % off the middle of the picture, in the middle. */
 #picture {
     position: absolute;
     top: 50%;
     left: 50%;
-    width: max(100%, 100vh);
+    width: max(103%, 100vh);
+    width: max(103%, 100dvh);
     aspect-ratio: 1;
     transform: translate(-51.5%, -50%);
 }
@@ -40,15 +48,13 @@ html, body {
     }
 
     #picture {
-        width: max(100%, 55vh);
+        width: max(103%, 55vh);
+        width: max(103%, 55dvh);
     }
 
     #myth-canvas {
-        position: fixed;
-        top: 55%;
-        left: 0;
-        /* Wider than the screen: only the camera picture, not the panel. */
-        width: 166.7%;
+        inset: 55% 0 0;
+        width: 100%;
         height: 45%;
     }
 }
@@ -98,8 +104,8 @@ h1 {
 /* The readings: an a2ui surface, addressed by position and ordinal. */
 #readings {
     position: fixed;
-    left: 0.75rem;
-    bottom: 0.75rem;
+    left: calc(0.75rem + env(safe-area-inset-left));
+    bottom: calc(0.75rem + env(safe-area-inset-bottom));
     padding: 0.5rem 0.75rem;
     font-size: 0.8125rem;
     opacity: 0.9;
@@ -110,8 +116,12 @@ h1 {
     opacity: 0.35;
 }
 
+#readings summary {
+    cursor: pointer;
+}
+
 .fieldview-title {
-    margin: 0 0 0.25rem;
+    margin: 0.25rem 0;
     font-size: 0.8125rem;
 }
 
@@ -154,13 +164,17 @@ h1 {
 @media (max-aspect-ratio: 1/1) {
     #readings {
         left: auto;
-        right: 0.5rem;
-        bottom: 0.5rem;
-        max-width: 38%;
+        right: calc(0.5rem + env(safe-area-inset-right));
+        bottom: calc(0.5rem + env(safe-area-inset-bottom));
         font-size: 0.75rem;
     }
+}
 
-    .fieldview-fields {
-        grid-template-columns: 1fr;
+/* Fingers: a button as tall as a fingertip. */
+@media (pointer: coarse) {
+    .fieldview-action, #readings summary {
+        min-height: 2.75rem;
+        line-height: 2.75rem;
+        padding-block: 0;
     }
 }

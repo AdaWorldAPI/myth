@@ -43,8 +43,9 @@ mod server {
     use tower_http::services::ServeDir;
     use tower_http::set_header::SetResponseHeaderLayer;
 
-    /// Where `/` leads: the bundled models, and the head that measures how the person turns.
-    const START: &str = "/?models=/models&view=head";
+    /// Where `/` leads: the bundled models, and the head that measures how the
+    /// person turns without being drawn.
+    const START: &str = "/?models=/models&view=measure";
     const THEME: &str = "dark";
     const PAGE: &str = include_str!("../web/index.html");
 
@@ -64,11 +65,11 @@ mod server {
         "models/face_blendshapes.tflite",
     ];
 
-    /// The needed files that are not in `dir`.
+    /// The needed files that are not in `dir` or that this server may not read.
     pub fn missing(dir: &Path) -> Vec<&'static str> {
         NEEDED
             .into_iter()
-            .filter(|f| !dir.join(f).is_file())
+            .filter(|f| std::fs::File::open(dir.join(f)).is_err())
             .collect()
     }
 
@@ -139,7 +140,8 @@ mod server {
     }
 
     async fn index(State(site): State<Arc<Site>>, RawQuery(query): RawQuery) -> Response {
-        if query.is_none_or(|q| q.is_empty()) {
+        // `view=head` is what the address said before the head was left undrawn.
+        if query.is_none_or(|q| q.is_empty() || q.contains("view=head")) {
             return Redirect::temporary(START).into_response();
         }
         Html(site.page.clone()).into_response()
@@ -190,9 +192,11 @@ mod server {
         #[tokio::test]
         async fn the_root_leads_to_the_head_and_the_page_carries_the_surface() {
             let app = app(folder("root"), "").unwrap();
-            let r = ask(&app, "/").await;
-            assert_eq!(r.status(), StatusCode::TEMPORARY_REDIRECT);
-            assert_eq!(r.headers()[header::LOCATION], START);
+            for uri in ["/", "/?models=/models&view=head"] {
+                let r = ask(&app, uri).await;
+                assert_eq!(r.status(), StatusCode::TEMPORARY_REDIRECT);
+                assert_eq!(r.headers()[header::LOCATION], START);
+            }
             let page = text(ask(&app, START).await).await;
             assert!(page.contains("data-theme=\"dark\"") && page.contains("Mouth open"));
             assert!(!page.contains("{surface}") && !page.contains("{theme}"));

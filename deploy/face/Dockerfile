@@ -18,7 +18,9 @@ RUN rustup show active-toolchain || rustup toolchain install
 # Must equal the wasm-bindgen version in both Cargo.lock files.
 RUN cargo install --locked wasm-bindgen-cli --version 0.2.130
 COPY . .
-RUN cargo build --locked --release -p myth_face_overlay --features lance-graph \
+# simd128: every browser since 2023 has it, and the readings come about 1.7 times as often.
+RUN RUSTFLAGS="-C target-feature=+simd128" \
+    cargo build --locked --release -p myth_face_overlay --features lance-graph \
         --example face_landmarker_witness --target wasm32-unknown-unknown \
     && wasm-bindgen --target web --out-dir /site/pkg \
         target/wasm32-unknown-unknown/release/examples/face_landmarker_witness.wasm
@@ -32,7 +34,7 @@ RUN cd deploy/face \
 RUN cp -r crates/myth_face_overlay/web/avatar crates/myth_face_overlay/web/worker.js \
         deploy/face/web/page.js deploy/face/web/page.css deploy/face/web/picture.js deploy/face/web/partner.js \
         deploy/face/web/tiles.jpg deploy/face/web/tiles.net /site/ \
-    && find /site -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.net' \) -exec gzip -9 -k {} +
+    && find /site -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.net' -o -name '*.mfa' \) -exec gzip -9 -k {} +
 
 # MediaPipe's face_landmarker.task float16/1 (Google, Apache-2.0, unmodified),
 # pinned by SHA-256 as in deploy/face-witness; the page checks each model again.
@@ -45,7 +47,9 @@ RUN curl -fsSL -o face_landmarker.task \
         https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task \
     && echo "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff  face_landmarker.task" | sha256sum -c - \
     && unzip -q face_landmarker.task face_detector.tflite face_landmarks_detector.tflite face_blendshapes.tflite \
-    && rm face_landmarker.task
+    && rm face_landmarker.task \
+    && gzip -9 -k ./*.tflite \
+    && chmod a+r ./* # in the archive only the owner may read them
 
 FROM debian:bookworm-slim
 RUN useradd --system --uid 10001 face

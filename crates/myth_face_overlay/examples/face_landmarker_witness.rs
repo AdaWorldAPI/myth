@@ -53,6 +53,10 @@
 //! ([`myth_face_overlay::playback`]). For that it is drawn a little later than
 //! the camera image beside it; the numbers belong to that image.
 //!
+//! `?view=measure` measures the same and draws neither the head nor a panel:
+//! the canvas is the camera image with its landmarks. It is for a page that
+//! shows the readings (`window.__mythFaceScores`) in its own way.
+//!
 //! ## Threads
 //!
 //! The same wasm module runs twice. In the page it owns the camera and the
@@ -78,8 +82,8 @@
 //!
 //! ## POC counters
 //!
-//! The page polls the camera even while inference is busy, so skipped source
-//! frames are counted instead of disappearing silently. It separately counts
+//! Source frames presented while inference is busy are not read, but counted
+//! with the next one that is, so they do not disappear silently. It separately counts
 //! offered worker requests, received results and result presentations; fresh
 //! results, result presentations and display callbacks have independent rates.
 //! Every result logs its source timestamp and the blink/smile/jaw channels used
@@ -1093,8 +1097,10 @@ mod web {
         display: Option<FrameDisplay>,
         overlay: Option<OverlayScene>,
         last: Option<FaceLandmarkerResult>,
-        /// The mirrored head, once loaded (`?view=head`).
-        avatar: Option<(Avatar, AvatarScene)>,
+        /// The mirrored head, once loaded; not drawn when it only measures.
+        avatar: Option<(Avatar, Option<AvatarScene>)>,
+        /// Only measure with the head, draw no panel (`?view=measure`).
+        measure: bool,
         looks: Looks,
         /// The results, for the head to glide between.
         playback: FacePlayback<'static>,
@@ -1122,9 +1128,9 @@ mod web {
         node
     }
 
-    fn builder(size: (u32, u32), mirror: bool) -> OverlayBuilder {
+    fn builder(size: (u32, u32), mirror: bool, measure: bool) -> OverlayBuilder {
         OverlayBuilder::new(
-            OverlayLayout::split(size.0, size.1, 0.4),
+            OverlayLayout::split(size.0, size.1, if measure { 0.0 } else { 0.4 }),
             BlendshapeChannels::from_config(&config().blendshapes),
         )
         .mirrored(mirror)
@@ -1166,15 +1172,20 @@ mod web {
         }
     }
 
-    /// The overlay of `result`; with the head, also what the two measure.
+    /// The overlay of `result`; with the head drawn, also what the two measure.
     fn draw(
         builder: &OverlayBuilder,
-        avatar: &mut Option<(Avatar, AvatarScene)>,
+        avatar: &mut Option<(Avatar, Option<AvatarScene>)>,
         looks: &mut Looks,
+        measure: bool,
         result: &FaceLandmarkerResult,
     ) -> FaceOverlay {
         let Some((head, _)) = avatar else {
-            return builder.build(result);
+            return if measure {
+                builder.build_face(result)
+            } else {
+                builder.build(result)
+            };
         };
         let (w, h) = (result.image_width, result.image_height);
         let mut lines = Vec::with_capacity(AVATAR_LINES);
@@ -1197,7 +1208,11 @@ mod web {
             }
         }
         log::info!("WITNESS head {}", lines.join(" | "));
-        builder.build_avatar(result, &lines)
+        if measure {
+            builder.build_face(result)
+        } else {
+            builder.build_avatar(result, &lines)
+        }
     }
 
     impl WebWitness {
@@ -1209,7 +1224,8 @@ mod web {
                         return;
                     };
                     let mirror = self.builder.is_mirrored();
-                    let drawn = AvatarScene::spawn(scene, &engine.assets, &head, mirror);
+                    let drawn = (!self.measure)
+                        .then(|| AvatarScene::spawn(scene, &engine.assets, &head, mirror));
                     self.avatar = Some((head, drawn));
                     "ready".to_owned()
                 }
@@ -1222,7 +1238,8 @@ mod web {
         /// pose and its place beside the person. `again` draws it even if it
         /// has not moved. Without a face it keeps its last expression.
         fn move_head(&mut self, assets: &AssetServer, now_ns: u64, again: bool) {
-            let (Some((head, scene)), Some(last)) = (self.avatar.as_mut(), self.last.as_ref())
+            let (Some((head, Some(scene))), Some(last)) =
+                (self.avatar.as_mut(), self.last.as_ref())
             else {
                 return;
             };
@@ -1246,9 +1263,13 @@ mod web {
             }
         }
 
-        /// Poll on every display callback. A source frame observed while the
-        /// one-request worker path is busy is explicitly counted as skipped.
+        /// Poll on every display callback, unless the worker is busy: reading a
+        /// frame back costs the page, and that one would be thrown away. The next
+        /// one read tells how many were presented in between.
         fn poll_camera(&mut self, camera: &mut BrowserCamera) {
+            if self.in_flight.is_some() {
+                return;
+            }
             let frame = match camera.capture() {
                 Ok(Some(frame)) => frame,
                 Ok(None) => return,
@@ -1262,12 +1283,7 @@ mod web {
             };
             let advance = camera.last_capture_advance();
             self.metrics.captured += advance;
-            if self.in_flight.is_some() {
-                self.metrics.skipped_busy += advance;
-                return;
-            }
-            // The readback holds only the newest image. Earlier presentations
-            // in this delta were already coalesced before the worker offer.
+            // The readback holds only the newest image.
             self.metrics.skipped_busy += advance - 1;
             let Some(worker) = &self.worker else { return };
             let (width, height) = camera.size();
@@ -1377,7 +1393,13 @@ mod web {
                     }
                 },
             }
-            let built = draw(&self.builder, &mut self.avatar, &mut self.looks, &result);
+            let built = draw(
+                &self.builder,
+                &mut self.avatar,
+                &mut self.looks,
+                self.measure,
+                &result,
+            );
             let head = self.avatar.as_ref().map(|(head, _)| head);
             publish_scores(&result, head, &self.looks);
             if let Some(overlay) = self.overlay.as_mut() {
@@ -1424,7 +1446,9 @@ mod web {
                     None
                 }
             };
-            if query("view").as_deref() == Some("head") {
+            let view = query("view");
+            let measure = view.as_deref() == Some("measure");
+            if measure || view.as_deref() == Some("head") {
                 spawn_local(load_avatar(shared.clone()));
                 install_tap(&shared);
             }
@@ -1437,13 +1461,14 @@ mod web {
                 shared,
                 worker,
                 names: config().blendshapes.output_names.iter().cloned().collect(),
-                builder: builder(size, mirror),
+                builder: builder(size, mirror, measure),
                 camera_node,
                 size,
                 display: None,
                 overlay: None,
                 last: None,
                 avatar: None,
+                measure,
                 looks: Looks::default(),
                 // Allocated once, for the page's whole life.
                 playback: FacePlayback::new(Box::leak(Box::default())),
@@ -1489,11 +1514,17 @@ mod web {
             if resized && let Some(scene) = engine.scene_manager.active_scene_mut() {
                 // Presentation only: re-lay out for the new canvas.
                 self.size = size;
-                self.builder = builder(size, self.builder.is_mirrored());
+                self.builder = builder(size, self.builder.is_mirrored(), self.measure);
                 scene.remove_node(self.camera_node);
                 self.camera_node = spawn_camera(scene, size);
                 if let (Some(overlay), Some(last)) = (self.overlay.as_mut(), self.last.as_ref()) {
-                    let built = draw(&self.builder, &mut self.avatar, &mut self.looks, last);
+                    let built = draw(
+                        &self.builder,
+                        &mut self.avatar,
+                        &mut self.looks,
+                        self.measure,
+                        last,
+                    );
                     overlay.replace(scene, &engine.assets, &built);
                 }
             }
