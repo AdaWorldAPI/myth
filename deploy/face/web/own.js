@@ -134,10 +134,16 @@ const PHOTOS = {
     mouthGap: 0.32, browInnerUp: 0.98, browDownLeft: 0.5, browDownRight: 0.5,
 };
 
-/// A face on the scale of a learned person, on that of the photographs.
+/// How far the mouth is open at a score of `jawOpen`, as read on the photographs:
+/// 0.13 at 0.29, 0.24 at 0.54, 0.32 at 0.68.
+const gap = (jaw) => jaw * 0.46;
+
+/// A face on the scale of a learned person, on that of the photographs. A responder sends
+/// no opening of the mouth; it follows from the jaw.
 export function onPhotos(scores, known) {
-    if (!known) return scores;
     const next = { ...scores };
+    if (!('mouthGap' in scores)) next.mouthGap = gap(scores.jawOpen ?? 0);
+    if (!known) return next;
     for (const [name, full] of Object.entries(PHOTOS)) {
         if (known.rest[name] && Number.isFinite(scores[name])) next[name] = scores[name] / FULL[name] * full;
     }

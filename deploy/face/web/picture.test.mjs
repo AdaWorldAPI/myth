@@ -79,10 +79,20 @@ test('left alone the head goes down, and comes up when somebody is back', () => 
     assert.equal(onTheWay(0, 1e6, false), REST);
 });
 
+test('a jaw dropped by the responder opens the mouth as far for a learned person as for anybody', () => {
+    const known = { rest: { mouthGap: [0, 0, 0, 0, 0], jawOpen: [0, 0, 0, 0, 0] } };
+    for (const [jaw, name] of [[0, 'calm'], [0.29, 'mouth 3'], [0.68, 'mouth 5'], [0.87, 'mouth 5']]) {
+        for (const who of [null, known]) {
+            const face = onPhotos({ jawOpen: jaw }, who);
+            assert.equal(shows(face, face.mouthGap), name, `${jaw}`);
+        }
+    }
+});
+
 test('the strongest of a learned person shows the strongest photograph', () => {
     const rest = Object.fromEntries(['mouthSmileLeft', 'mouthSmileRight', 'mouthGap', 'browInnerUp'].map((n) => [n, [0, 0, 0, 0, 0]]));
     const most = onPhotos({ mouthSmileLeft: 0.56, mouthSmileRight: 0.56, mouthGap: 0.56, browInnerUp: 0.88 }, { rest });
     assert.deepEqual([most.mouthSmileLeft, most.mouthGap, most.browInnerUp].map((v) => v.toFixed(2)), ['0.95', '0.32', '0.98']);
-    const s = { mouthSmileLeft: 0.56 };
-    assert.equal(onPhotos(s, null), s);
+    const s = { mouthSmileLeft: 0.56, mouthGap: 0.1 };
+    assert.deepEqual(onPhotos(s, null), s);
 });

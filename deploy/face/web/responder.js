@@ -21,10 +21,6 @@
 // server, and goes out only as a subprotocol to that one address.
 const CHANNELS = 52;
 
-/// How far the mouth is open at a score of `jawOpen`, as read on the photographs:
-/// 0.13 at 0.29, 0.24 at 0.54, 0.32 at 0.68.
-const gap = (jaw) => jaw * 0.46;
-
 const AGAIN_MS = 3000;
 
 /// What a key looks like. Anything else would make the browser refuse the
@@ -92,7 +88,6 @@ export function meet(address, says, news = () => {}) {
             progress = face[CHANNELS + 4] ?? NaN;
             if (!names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
-            answer.mouthGap = gap(answer.jawOpen);
         };
         // Gone: the page mirrors until they are back.
         socket.onclose = () => {
