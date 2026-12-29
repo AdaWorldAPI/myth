@@ -2,8 +2,8 @@
 // address, a frame a message; what comes back is shown instead of a copy.
 //
 // Little-endian. There: 52 scores as f32 in the landmarker's order and one byte
-// for where the eyes look (0 not known, 1 into the camera, 3 away); nothing for
-// nobody in view; two bytes, an i16, for the feeling the person says is behind their
+// for where the eyes look (0 not known, 1 at the place looked at during the tap,
+// 3 away); nothing for nobody in view; two bytes, an i16, for the feeling the person says is behind their
 // face from now on, 0 for none. Back: 52 scores, the width of the pupils, the feeling
 // they take to be behind the person's face (0 for none known) and how many such
 // sayings they remember (NaN if they keep nothing), all f32; and once, as a text, the

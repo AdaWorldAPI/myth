@@ -890,8 +890,9 @@ mod web {
 
     /// Hand the readings to the page around the canvas: the scores by channel
     /// name and, with the head loaded, `turn`, `nod` and `tilt` in degrees and
-    /// `mouthGap` as a share of the eye distance; `gaze` is 1 into the camera, 3
-    /// away from it and 0 where the eyes cannot be read. Null without a face.
+    /// `mouthGap` as a share of the eye distance; `gaze` is 1 at the place the
+    /// person looked at when they tapped, 3 away from it, and 0 where that is not
+    /// known: before the tap and where the eyes cannot be read. Null without a face.
     fn publish_scores(result: &FaceLandmarkerResult, head: Option<&Avatar>, looks: &Looks) {
         let Some(window) = web_sys::window() else {
             return;
@@ -902,7 +903,10 @@ mod web {
             for (name, score) in config().blendshapes.output_names.iter().zip(b.scores()) {
                 set(&by_name, name, &JsValue::from_f64(f64::from(*score)));
             }
-            let read = result.timestamp.is_some_and(|t| t.ns() == looks.seen_ns);
+            // Faces differ in the height of their eyes by more than the limit, so
+            // without the tap even a look into the camera would be one away.
+            let read = looks.reference.is_some()
+                && result.timestamp.is_some_and(|t| t.ns() == looks.seen_ns);
             let gaze = match (read, looks.into_camera) {
                 (false, _) => 0.0,
                 (true, true) => 1.0,
