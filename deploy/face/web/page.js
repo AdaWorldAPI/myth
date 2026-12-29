@@ -31,9 +31,15 @@ const UPRIGHT = -4;
 /// What the page knows of this person's face, and the readings seen through it.
 let known = recall();
 let raw, seen;
+/// When the last readings came. A phone may need a second for one, and then the face
+/// on the page is that late, whoever answers.
+const came = [];
 function readings() {
     const scores = window.__mythFaceScores;
-    if (scores !== raw) [raw, seen] = [scores, own(scores, known)];
+    if (scores !== raw) {
+        [raw, seen] = [scores, own(scores, known)];
+        if (came.push(performance.now()) > 11) came.shift();
+    }
     return seen;
 }
 
@@ -65,6 +71,7 @@ let shown;
 /// Where the eyes look is known from the first tap on. Only somebody who answers
 /// needs it, so only then the page asks.
 const ask = document.getElementById('meet');
+const pace = document.getElementById('pace');
 let met = !partner;
 
 function refresh() {
@@ -75,6 +82,7 @@ function refresh() {
     if (!scores) return;
     if (!met) ask.hidden = met = scores.gaze > 0;
     box.hidden = false;
+    if (came.length > 10) pace.textContent = `Your face is read every ${((came[10] - came[0]) / 10000).toFixed(2)} s.`;
     const next = document.createElement('template');
     next.innerHTML = panel.show(Float32Array.from(channels, (c) => share(scores, c, known) ?? NaN));
     // Only the fields change; the button stays, so a click is never lost.
