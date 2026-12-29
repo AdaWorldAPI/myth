@@ -886,9 +886,9 @@ mod web {
 
     /// Hand the readings to the page around the canvas: the scores by channel
     /// name and, with the head loaded, `turn`, `nod` and `tilt` in degrees and
-    /// `mouthGap` as a share of the eye distance. Null without a face. They
-    /// stay in this page.
-    fn publish_scores(result: &FaceLandmarkerResult, head: Option<&Avatar>) {
+    /// `mouthGap` as a share of the eye distance; `gaze` is 1 into the camera, 3
+    /// away from it and 0 where the eyes cannot be read. Null without a face.
+    fn publish_scores(result: &FaceLandmarkerResult, head: Option<&Avatar>, looks: &Looks) {
         let Some(window) = web_sys::window() else {
             return;
         };
@@ -898,6 +898,13 @@ mod web {
             for (name, score) in config().blendshapes.output_names.iter().zip(b.scores()) {
                 set(&by_name, name, &JsValue::from_f64(f64::from(*score)));
             }
+            let read = result.timestamp.is_some_and(|t| t.ns() == looks.seen_ns);
+            let gaze = match (read, looks.into_camera) {
+                (false, _) => 0.0,
+                (true, true) => 1.0,
+                (true, false) => 3.0,
+            };
+            set(&by_name, "gaze", &JsValue::from_f64(gaze));
             if let (Some(head), Some(face)) = (head, face) {
                 let (w, h) = (result.image_width, result.image_height);
                 if let Some(pose) = head.pose(&face.landmarks, w, h) {
@@ -1346,7 +1353,6 @@ mod web {
                 score("mouthSmileRight"),
                 score("jawOpen"),
             );
-            publish_scores(&result, self.avatar.as_ref().map(|(head, _)| head));
             let (width, height) = (frame.width, frame.height);
             match self.display.as_mut() {
                 None => {
@@ -1372,6 +1378,8 @@ mod web {
                 },
             }
             let built = draw(&self.builder, &mut self.avatar, &mut self.looks, &result);
+            let head = self.avatar.as_ref().map(|(head, _)| head);
+            publish_scores(&result, head, &self.looks);
             if let Some(overlay) = self.overlay.as_mut() {
                 overlay.replace(scene, &engine.assets, &built);
             } else {

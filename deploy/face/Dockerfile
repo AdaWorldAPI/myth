@@ -30,7 +30,7 @@ RUN cd deploy/face \
     && cargo build --locked --release --bin face_page \
     && cp target/release/face_page /usr/local/bin/face_page
 RUN cp -r crates/myth_face_overlay/web/avatar crates/myth_face_overlay/web/worker.js \
-        deploy/face/web/page.js deploy/face/web/page.css deploy/face/web/picture.js \
+        deploy/face/web/page.js deploy/face/web/page.css deploy/face/web/picture.js deploy/face/web/partner.js \
         deploy/face/web/tiles.jpg deploy/face/web/tiles.net /site/ \
     && find /site -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.net' \) -exec gzip -9 -k {} +
 
