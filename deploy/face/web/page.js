@@ -62,12 +62,18 @@ const panel = new Panel();
 const channels = Panel.channels();
 let shown;
 
+/// Where the eyes look is known from the first tap on. Only somebody who answers
+/// needs it, so only then the page asks.
+const ask = document.getElementById('meet');
+let met = !partner;
+
 function refresh() {
     const scores = readings();
     if (scores === shown) return;
     shown = scores;
     box.classList.toggle('away', !scores);
     if (!scores) return;
+    if (!met) ask.hidden = met = scores.gaze > 0;
     box.hidden = false;
     const next = document.createElement('template');
     next.innerHTML = panel.show(Float32Array.from(channels, (c) => share(scores, c, known) ?? NaN));

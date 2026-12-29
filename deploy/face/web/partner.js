@@ -2,14 +2,14 @@
 // address, a frame a message; what comes back is shown instead of a copy.
 //
 // Little-endian. There: 52 scores as f32 in the landmarker's order and one byte
-// for where the eyes look (0 not known, 1 into the camera, 3 away); nothing for
-// nobody in view; two bytes, an i16, for the feeling the person says is behind their
-// face from now on, 0 for none; three, an i16 and a number, for the feeling behind the
-// face that question was about. Back: 52 scores, the width of the pupils, the feeling
-// they take to be behind the person's face (0 for none known), how many such sayings
-// they remember (NaN if they keep nothing) and the number of the question they ask (0
-// for none): what was behind the face just now, all f32; and once, as a text, the
-// names of the feelings, a number, a tab and a name on each line.
+// for where the eyes look (0 not known, 1 at the place looked at during the tap,
+// 3 away); nothing for nobody in view; two bytes, an i16, for the feeling the person
+// says is behind their face from now on, 0 for none; three, an i16 and a number, for
+// the feeling behind the face that question was about. Back: 52 scores, the width of
+// the pupils, the feeling they take to be behind the person's face (0 for none known),
+// how many such sayings they remember (NaN if they keep nothing) and the number of the
+// question they ask (0 for none): what was behind the face just now, all f32; and once,
+// as a text, the names of the feelings, a number, a tab and a name on each line.
 //
 // They remember a person between two visits only if the person wants it. Then this
 // page makes up a code, keeps it in this browser and sends it along as another

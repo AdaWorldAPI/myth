@@ -13,8 +13,9 @@ Everything runs in the visitor's browser; the server hands out files.
 - `web/partner.js` lets somebody else answer. If the server knows a
   `PARTNER_URL` and the page is opened with `#partner=<key>`, the readings (52
   numbers and where the eyes look, never a picture) go to that address, and the
-  face shows what comes back instead of a copy. Without both the page only
-  mirrors.
+  face shows what comes back instead of a copy. The page then asks the person to
+  look at the face and tap once; before that, where they look counts as not known.
+  Without both the page only mirrors.
 - `web/own.js` learns the person's face in 40 seconds: how it reads at rest
   from every angle, and how far each expression goes. From then on the readings
   and the face go by that person's own range. It stays in the browser. Test:
