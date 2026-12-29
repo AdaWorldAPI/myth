@@ -121,6 +121,24 @@ test('the mode is sent when it changes and on every new connection', () => {
     assert.equal(page({ 'face-page.way.1': 'x' }).responder.way(), 1);
 });
 
+test('a moment of the game has a number, and going in is asked for again', () => {
+    const { responder, lines } = page();
+    lines[0].onopen();
+    lines[0].onmessage(face(0.4, 0, NaN, 0, 0, 0));
+    assert.deepEqual([responder.game(), responder.moment()], [0, null], 'a responder without a game');
+    lines[0].onmessage(face(0.4, 0, NaN, 0, 0, 0, 1, 0, 0));
+    responder.plays(true);
+    lines[0].onmessage(face(0.4, 0, NaN, 0, 0, 0, 3, 300, 2));
+    assert.deepEqual([responder.game(), responder.moment()], [3, { number: 300, what: 2 }]);
+    assert.equal(responder.felt(-145, 300), true);
+    assert.deepEqual(lines[0].sent.map((m) => [...m]), [[1, 1, 0, 0, 0], [2, 111, 255, 44, 1]]);
+    lines[0].close();
+    assert.deepEqual([responder.game(), responder.moment()], [0, null]);
+    lines[1].onopen();
+    responder.plays(false);
+    assert.deepEqual(lines[1].sent.map((m) => [...m]), [[1, 1, 0, 0, 0], [1, 0, 0, 0, 0]]);
+});
+
 test('links and codes from before the names changed stay valid', () => {
     const before = 'x'.repeat(32);
     const { responder, lines: [line], stored } = page({ 'face-page.earlier.1': before, 'face-page.way.1': '2' }, 'earlier');

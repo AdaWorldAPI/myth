@@ -304,6 +304,26 @@ h1 {
     display: none;
 }
 
+/* The game: below the words. */
+#game {
+    position: fixed;
+    inset: calc(4rem + env(safe-area-inset-top)) auto auto calc(0.75rem + env(safe-area-inset-left));
+    box-sizing: border-box;
+    padding: 0.5rem 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+}
+
+#game button, #game p {
+    margin: 0;
+}
+
+#game[hidden], #game p:empty {
+    display: none;
+}
+
 /* What the page asks for while it learns a face: at the foot of the face, where
    the person looks. */
 #learn {
@@ -344,6 +364,12 @@ h1 {
     #talk {
         inset: calc(55% + 0.5rem) auto auto calc(0.5rem + env(safe-area-inset-left));
         max-width: 92%;
+        padding: 0.25rem 0.5rem;
+        font-size: 0.75rem;
+    }
+
+    #game {
+        inset: calc(55% + 0.5rem) calc(0.5rem + env(safe-area-inset-right)) auto auto;
         padding: 0.25rem 0.5rem;
         font-size: 0.75rem;
     }
