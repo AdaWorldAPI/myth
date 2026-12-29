@@ -33,6 +33,7 @@ RUN cd deploy/face \
     && cp target/release/face_page /usr/local/bin/face_page
 RUN cp -r crates/myth_face_overlay/web/avatar crates/myth_face_overlay/web/worker.js \
         deploy/face/web/page.js deploy/face/web/page.css deploy/face/web/picture.js deploy/face/web/partner.js deploy/face/web/own.js \
+        deploy/face/web/ears.js deploy/face/web/ears-tap.js deploy/face/web/ears-worker.js \
         deploy/face/web/tiles.jpg deploy/face/web/tiles.net /site/ \
     && find /site -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.net' -o -name '*.mfa' \) -exec gzip -9 -k {} +
 
@@ -50,12 +51,15 @@ RUN curl -fsSL -o face_landmarker.task \
     && rm face_landmarker.task \
     && gzip -9 -k ./*.tflite \
     && chmod a+r ./* # in the archive only the owner may read them
+COPY deploy/face/ears.sh /
+RUN sh /ears.sh /site
 
 FROM debian:bookworm-slim
 RUN useradd --system --uid 10001 face
 COPY --from=build /usr/local/bin/face_page /usr/local/bin/face_page
 COPY --from=build /site/ /srv/
 COPY --from=models /models/ /srv/models/
+COPY --from=models /site/ /srv/
 COPY deploy/face-witness/NOTICE /srv/models/NOTICE
 USER face
 EXPOSE 8080
