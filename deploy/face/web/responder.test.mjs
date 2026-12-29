@@ -7,14 +7,17 @@ const KEY = 'abcdefghijklmnopqrstuvwx';
 const PLACE = 'face-page.responder.1';
 
 /// A page with a responder whose every connection is kept in `lines`.
-function page(stored = {}, name = 'responder') {
+function page(stored = {}, name = 'responder', key = KEY) {
     const lines = [];
-    globalThis.location = { hash: `#${name}=` + KEY };
-    globalThis.localStorage = {
-        getItem: (k) => stored[k] ?? null,
-        setItem: (k, v) => { stored[k] = v; },
-        removeItem: (k) => { delete stored[k]; },
-    };
+    globalThis.location = { hash: `#${name}=` + key };
+    // As in a browser: the names of what is stored are the keys of the object.
+    globalThis.localStorage = new Proxy(stored, {
+        get: (all, name) => ({
+            getItem: (k) => all[k] ?? null,
+            setItem: (k, v) => { all[k] = String(v); },
+            removeItem: (k) => { delete all[k]; },
+        })[name],
+    });
     globalThis.WebSocket = class {
         static OPEN = 1;
         readyState = 1;
@@ -107,10 +110,11 @@ test('the mode is sent when it changes and on every new connection', () => {
 
 test('links and codes from before the names changed stay valid', () => {
     const before = 'x'.repeat(32);
-    const { responder, lines: [line], stored } = page({ 'face-page.partner.1': before }, 'partner');
+    const { responder, lines: [line], stored } = page({ 'face-page.earlier.1': before, 'face-page.way.1': '2' }, 'earlier');
     assert.deepEqual([line.protocols, responder.known()], [['face', KEY, before], true]);
     line.onmessage({ data: '' });
-    assert.deepEqual([responder.known(), stored], [false, {}]);
+    assert.deepEqual([responder.known(), stored], [false, { 'face-page.way.1': '2' }], 'only the code goes');
+    assert.equal(page({}, 'responder', 'short').responder, null);
 });
 
 test('deleted is what they say is deleted, and nothing else', () => {

@@ -28,13 +28,15 @@ const AGAIN_MS = 3000;
 const KEY = /^[A-Za-z0-9_-]{24,}$/;
 
 const PLACE = 'face-page.responder.1';
-/// What the key and the stored code were called before. Links and codes from then stay valid.
-const BEFORE = 'partner';
-const PLACE_BEFORE = `face-page.${BEFORE}.1`;
+/// What a code of `code()` looks like.
+const CODE = /^[A-Za-z0-9_-]{32}$/;
 const WAY = 'face-page.way.1';
 
 /// The modes, by number.
 const WAYS = [1, 2, 3];
+
+/// Every place in this browser that holds a code, whatever it was called when it was stored.
+const places = () => Object.keys(localStorage).filter((k) => /^face-page\.\w+\.1$/.test(k) && CODE.test(localStorage.getItem(k)));
 
 /// The names as they are sent, by name.
 export const named = (text) => new Map(text.split('\n').filter(Boolean).map((l) => l.split('\t')).map(([n, name]) => [name, Number(n)]));
@@ -47,10 +49,11 @@ export function code() {
 /// `says` is told what happens to the readings, `news` whenever something else is to
 /// be shown: names came, or everything was deleted (`true`) or was not (`false`).
 export function meet(address, says, news = () => {}) {
-    const hash = new URLSearchParams(location.hash.slice(1));
-    const key = hash.get('responder') ?? hash.get(BEFORE);
-    if (!address || !key) return null;
-    if (!KEY.test(key)) {
+    // The key counts, not what it is called: links from before stay valid.
+    const given = [...new URLSearchParams(location.hash.slice(1)).values()].filter(Boolean);
+    if (!address || !given.length) return null;
+    const key = given.find((v) => KEY.test(v));
+    if (!key) {
         says('The camera picture stays in your browser. The key in the address is not one, so the page only mirrors.');
         return null;
     }
@@ -64,7 +67,7 @@ export function meet(address, says, news = () => {}) {
     let mine = null;
     let [way, progress] = [1, NaN];
     try {
-        mine = localStorage.getItem(PLACE) ?? localStorage.getItem(PLACE_BEFORE);
+        mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
         way = WAYS.find((w) => w === Number(localStorage.getItem(WAY))) ?? 1;
     } catch { /* no storage, nobody to remember */ }
     const open = () => {
@@ -75,7 +78,7 @@ export function meet(address, says, news = () => {}) {
         socket.onmessage = ({ data }) => {
             if (data === '') {
                 [deleting, mine] = [false, null];
-                try { [PLACE, PLACE_BEFORE].forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
+                try { places().forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
                 return news(true);
             }
             if (typeof data === 'string') {
