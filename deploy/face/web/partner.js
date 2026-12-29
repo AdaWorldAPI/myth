@@ -19,9 +19,9 @@
 // server, and goes out only as a subprotocol to that one address.
 const CHANNELS = 52;
 
-/// How far the mouth is open at a score of `jawOpen`, as read on the pictures:
-/// 0.07 on the one with parted lips, 0.87 on the one with the jaw dropped.
-const gap = (jaw) => (jaw < 0.07 ? jaw * 1.6 : 0.112 + (jaw - 0.07) * 0.56);
+/// How far the mouth is open at a score of `jawOpen`, as read on the photographs:
+/// 0.13 at 0.29, 0.24 at 0.54, 0.32 at 0.68.
+const gap = (jaw) => jaw * 0.46;
 
 const AGAIN_MS = 3000;
 

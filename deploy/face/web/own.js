@@ -18,8 +18,7 @@ export const STEPS = [
 /// The time to read a step and to get there; not measured.
 export const READY_MS = 1500;
 
-/// The channels that are learned, and what the face on the page needs as their
-/// full strength: what the landmarker reads on the picture that shows it.
+/// The channels that are learned, and the number each has at full strength.
 const FULL = {
     mouthSmileLeft: 0.56, mouthSmileRight: 0.56, mouthUpperUpLeft: 0.745, mouthUpperUpRight: 0.745,
     mouthGap: 0.56, jawOpen: 0.87, mouthPucker: 1,
@@ -124,6 +123,23 @@ export function own(scores, known) {
         }
         const top = known.top[name];
         next[name] = Math.min(FULL[name], top ? over / (top - known.noise[name]) * FULL[name] : over);
+    }
+    return next;
+}
+
+/// What the landmarker reads on the photographs at full strength, where that is not what
+/// `FULL` has. `FULL` stays as it is: whoever answers has learned faces on that scale.
+const PHOTOS = {
+    mouthSmileLeft: 0.95, mouthSmileRight: 0.95, mouthUpperUpLeft: 0.86, mouthUpperUpRight: 0.86,
+    mouthGap: 0.32, browInnerUp: 0.98, browDownLeft: 0.5, browDownRight: 0.5,
+};
+
+/// A face on the scale of a learned person, on that of the photographs.
+export function onPhotos(scores, known) {
+    if (!known) return scores;
+    const next = { ...scores };
+    for (const [name, full] of Object.entries(PHOTOS)) {
+        if (known.rest[name] && Number.isFinite(scores[name])) next[name] = scores[name] / FULL[name] * full;
     }
     return next;
 }

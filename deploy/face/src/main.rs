@@ -1,5 +1,5 @@
 //! Serves the face mirror: the page, the two wasm modules, the models and the
-//! pictures of the face that mirrors. It receives nothing but requests for files; camera pictures and
+//! photographs of the face that mirrors. It receives nothing but requests for files; camera pictures and
 //! readings stay in the visitor's browser, unless the page was opened with the key
 //! of a partner, see `PARTNER_URL`.
 //!
@@ -50,7 +50,7 @@ mod server {
     const PAGE: &str = include_str!("../web/index.html");
 
     /// Without these the page cannot work.
-    const NEEDED: [&str; 13] = [
+    const NEEDED: [&str; 24] = [
         "own.js",
         "page.js",
         "partner.js",
@@ -59,8 +59,19 @@ mod server {
         "pkg/face_landmarker_witness_bg.wasm",
         "panel/face_page_bg.wasm",
         "avatar/ict-light.mfa",
-        "tiles.jpg",
-        "tiles.net",
+        "photos/list.json",
+        "photos/brows.webp",
+        "photos/cheeky.webp",
+        "photos/close.webp",
+        "photos/comfort.webp",
+        "photos/expressions.webp",
+        "photos/eyes.webp",
+        "photos/lids.webp",
+        "photos/mouth.webp",
+        "photos/nod.webp",
+        "photos/smile.webp",
+        "photos/speech.webp",
+        "photos/turn.webp",
         "models/face_detector.tflite",
         "models/face_landmarks_detector.tflite",
         "models/face_blendshapes.tflite",

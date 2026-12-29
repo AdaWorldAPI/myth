@@ -33,8 +33,8 @@ RUN cd deploy/face \
     && cp target/release/face_page /usr/local/bin/face_page
 RUN cp -r crates/myth_face_overlay/web/avatar crates/myth_face_overlay/web/worker.js \
         deploy/face/web/page.js deploy/face/web/page.css deploy/face/web/picture.js deploy/face/web/partner.js deploy/face/web/own.js \
-        deploy/face/web/tiles.jpg deploy/face/web/tiles.net /site/ \
-    && find /site -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.net' -o -name '*.mfa' \) -exec gzip -9 -k {} +
+        deploy/face/web/photos /site/ \
+    && find /site -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.json' -o -name '*.mfa' \) -exec gzip -9 -k {} +
 
 # MediaPipe's face_landmarker.task float16/1 (Google, Apache-2.0, unmodified),
 # pinned by SHA-256 as in deploy/face-witness; the page checks each model again.

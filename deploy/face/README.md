@@ -3,13 +3,22 @@
 The camera picture on one side, a face that does what yours does on the other.
 Everything runs in the visitor's browser; the server hands out files.
 
-- `web/picture.js` draws the face from photographs. `web/tiles.jpg` holds 23
-  pictures of one face, from calm to a dropped jaw, lined up on the skull.
-  `web/tiles.net` says where each point of the face lies in every picture. A
-  reading moves the net between the pictures and fades them along with it, so
-  at full strength the photograph itself is on the screen. Brows, lids and mouth
-  are layers of their own, so they combine. Nothing in it is drawn or painted.
-  Test: `node --test deploy/face/web/picture.test.mjs`.
+- `web/picture.js` shows a face made of photographs, as they are: the one closest
+  to the reading is on the screen, and the next fades in over it. Where the head
+  is in another place the pictures change without a fade, or two faces would be
+  seen at once. Nothing is bent, painted or recoloured; a photograph is only cut
+  out of its sheet and scaled evenly. Test:
+  `node --test deploy/face/web/picture.test.mjs`.
+- `web/photos/` holds the sheets, of a generated person who does not exist, and
+  `list.json`: per photograph its square on the sheet (`x`, `y`, `size`), how the
+  head leans from upright (turn, nod, tilt in degrees), how far the mouth is open
+  (`gap`) and what the landmarker reads on it (`reads`). A photograph with a
+  `whole` shows more than the face. The numbers of two smiles in between are set
+  by hand, so that the steps are even; the landmarker reads .60 on both.
+- When nobody has been in view, or looked at the face, for ten seconds, the
+  picture draws back and the head goes down on the arms. It comes up as soon as
+  somebody is back. Without a partner the page does not know where the eyes look,
+  and only an empty view counts.
 - `web/partner.js` lets somebody else answer. If the server knows a
   `PARTNER_URL` and the page is opened with `#partner=<key>`, the readings (52
   numbers and where the eyes look, never a picture) go to that address, and the
@@ -29,24 +38,8 @@ Everything runs in the visitor's browser; the server hands out files.
 
 On a phone held upright the face is above the camera picture and the readings
 are folded away. The page keeps the screen on, draws the face only when it
-moves, and needs a browser with WebGL2 and wasm SIMD (Safari 16.4 and later).
+moves, and needs a browser with wasm SIMD (Safari 16.4 and later).
 
 Build and run: `docker build -f deploy/face/Dockerfile -t face .` in the
 repository root, then `docker run -p 8080:8080 face`. A camera needs `https`
 or `localhost`.
-
-## `tiles.net`
-
-Little-endian: `TIL2`, the number of points, of triangle corners and of pictures
-(`u32`). Per picture six `f32`: where its cell starts in `tiles.jpg`, which point
-of the 512 x 512 picture that is, and how many points the cell is wide and high
-(1.5 pixels a point). Per point seven `f32`: depth, opening (1 mouth, 2 eye),
-weight of the lids, the person's left side, how far it turns with the head, how
-far it belongs to the face, and brows (1) or mouth (0). Then per point and
-picture its place, x and y as `u16`, 64 to a point from -128; then the corners
-(`u16`). The pictures are in the order of `PICTURES` in `web/picture.js`; the
-last one, "left", is "side" in a mirror.
-
-The teeth reach 3 points under the lips and the eyes 9 under the lids, so that a
-turned head shows no gap. Above the crown the net shows the same hair again,
-mirrored, for when the head leans.

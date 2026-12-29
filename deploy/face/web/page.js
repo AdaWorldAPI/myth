@@ -4,12 +4,14 @@
 import startMirror from './pkg/face_landmarker_witness.js';
 import startPanel, { Panel } from './panel/face_page.js';
 import { meet } from './partner.js';
-import { flat, LENGTH, mix, picture, unflat } from './picture.js';
-import { learn, own, READY_MS, recall, remember, share, STEPS } from './own.js';
+import { PATIENCE_MS, picture, traits } from './picture.js';
+import { learn, onPhotos, own, READY_MS, recall, remember, share, STEPS } from './own.js';
 
 const box = document.getElementById('readings');
 const status = document.getElementById('witness-status');
 const canvas = document.getElementById('picture');
+const lesson = document.getElementById('learn');
+const feeling = document.getElementById('feeling');
 // On a phone the readings would lie over the person's own face: a tap opens them.
 box.firstElementChild.open = matchMedia('(min-width: 60rem) and (min-height: 32rem)').matches;
 
@@ -25,8 +27,10 @@ const partner = meet(document.body.dataset.partner, (line) => { document.getElem
 /// How long the picture takes to go most of the way to a new reading: short
 /// enough not to be seen as delay, long enough to hide the steps between.
 const GLIDE_MS = 45;
-/// What the head reads as upright on the pictures themselves.
-const UPRIGHT = -4;
+/// What the head reads as upright on the photographs themselves.
+const UPRIGHT = -6;
+/// What `gaze` says when the eyes look away from the face on the page.
+const AWAY = 3;
 
 /// What the page knows of this person's face, and the readings seen through it.
 let known = recall();
@@ -44,19 +48,26 @@ function readings() {
 }
 
 function move(draw) {
-    let now = Array(LENGTH + 3).fill(0);
+    let now = traits({}, 0, [0, 0, 0]);
     let last = performance.now();
+    let [met, alone] = [false, 0];
     const frame = (time) => {
         const scores = readings();
         partner?.sees(scores);
         if (scores) {
-            const face = partner?.answers() ?? scores;
-            const goal = [...flat(mix(face, face.mouthGap)), ...[scores.turn, scores.nod - (known?.seen[0][2] ?? UPRIGHT), scores.tilt].map((v) => v || 0)];
+            const face = onPhotos(partner?.answers() ?? scores, known);
+            const goal = traits(face, face.mouthGap, [scores.turn, scores.nod - (known?.seen[0][2] ?? UPRIGHT), scores.tilt].map((v) => v || 0));
             const step = 1 - Math.exp(-Math.max(0, time - last) / GLIDE_MS);
             now = now.map((v, i) => v + (goal[i] - v) * step);
         }
+        // A hidden page draws nothing, and that time does not count.
+        const ms = Math.min(Math.max(0, time - last), 200);
         last = time;
-        draw(unflat(now), now.slice(LENGTH));
+        met ||= Boolean(scores);
+        // Who reads a question here or answers one looks away from the face, but not from the page.
+        const busy = !lesson.hidden || (!feeling.hidden && feeling.firstElementChild.open);
+        alone = !met || (scores && (busy || scores.gaze !== AWAY)) ? 0 : alone + ms;
+        canvas.dataset.shows = draw(now, ms, alone < PATIENCE_MS);
         requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -104,7 +115,6 @@ stayAwake();
 
 /// Learning a face: the page asks, the person does, a step at a time. Nothing
 /// counts while no face is in view.
-const lesson = document.getElementById('learn');
 const [line, bar] = [lesson.querySelector('p'), lesson.querySelector('progress')];
 const [start, stop] = lesson.querySelectorAll('button');
 let course = 0;
@@ -176,7 +186,6 @@ box.addEventListener('click', (e) => {
 
 /// Telling a partner what is behind a face: a feeling is picked, then the face that
 /// goes with it is shown. What they make of a face stands in the heading.
-const feeling = document.getElementById('feeling');
 const [head, field, list, note] = ['summary', 'input', 'datalist', 'p'].map((tag) => feeling.querySelector(tag));
 const [show, memory] = feeling.querySelectorAll('button');
 const SAY_MS = 1500;
