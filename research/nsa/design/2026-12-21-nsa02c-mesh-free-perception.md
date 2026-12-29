@@ -127,7 +127,7 @@ relations. Quack: nothing new (v6-013 covers the reuse claim).
    ecf2cb09). Propose: hash the first frame of each clip, post the 8
    hashes, one label table for both sessions.
 
-## 10. Jarvis/Ada note (deliverable 10)
+## 10. Agent note (deliverable 10)
 
 The mesh-free ladder is the perception-side instance of the general
 subscription pattern: expensive admission (detector/detector-class model)

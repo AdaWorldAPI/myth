@@ -3,7 +3,7 @@
 // surface, rendered here by the same Rust the server uses.
 import startMirror from './pkg/face_landmarker_witness.js';
 import startPanel, { Panel } from './panel/face_page.js';
-import { meet } from './partner.js';
+import { meet } from './responder.js';
 import { PATIENCE_MS, picture, traits } from './picture.js';
 import { learn, onPhotos, own, READY_MS, recall, remember, share, STEPS } from './own.js';
 
@@ -20,9 +20,9 @@ canvas.classList.toggle('mirrored', mirrored);
 
 startMirror().catch((e) => { status.textContent = 'The mirror did not load: ' + e; });
 
-/// Somebody who answers with a face of their own, if there is one.
+/// The service that computes the drawn face, if there is one.
 let heard = () => {}; // until there is something to show it in
-const partner = meet(document.body.dataset.partner, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone));
+const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone));
 
 /// How long the picture takes to go most of the way to a new reading: short
 /// enough not to be seen as delay, long enough to hide the steps between.
@@ -53,9 +53,9 @@ function move(draw) {
     let [met, alone] = [false, 0];
     const frame = (time) => {
         const scores = readings();
-        partner?.sees(scores);
+        responder?.sees(scores);
         if (scores) {
-            const face = onPhotos(partner?.answers() ?? scores, known);
+            const face = onPhotos(responder?.answers() ?? scores, known);
             const goal = traits(face, face.mouthGap, [scores.turn, scores.nod - (known?.seen[0][2] ?? UPRIGHT), scores.tilt].map((v) => v || 0));
             const step = 1 - Math.exp(-Math.max(0, time - last) / GLIDE_MS);
             now = now.map((v, i) => v + (goal[i] - v) * step);
@@ -83,7 +83,7 @@ let shown;
 /// needs it, so only then the page asks.
 const ask = document.getElementById('meet');
 const pace = document.getElementById('pace');
-let met = !partner;
+let met = !responder;
 
 function refresh() {
     const scores = readings();
@@ -184,7 +184,7 @@ box.addEventListener('click', (e) => {
     else if (ordinal === LEARN) teach();
 });
 
-/// Telling a partner what is behind a face: a feeling is picked, then the face that
+/// Labelling a face: a feeling is picked, then the face that
 /// goes with it is shown. What they make of a face stands in the heading.
 const [head, field, list, note] = ['summary', 'input', 'datalist', 'p'].map((tag) => feeling.querySelector(tag));
 const [show, memory] = feeling.querySelectorAll('button');
@@ -193,7 +193,7 @@ const SAY_MS = 1500;
 heard = (gone) => {
     if (gone === true) instead('Everything about you is deleted.', 'Good', null, rest);
     if (gone === false) instead('It could not be deleted now. Please try again in a moment.', 'Close', null, rest);
-    const names = [...partner.feelings().keys()].sort();
+    const names = [...responder.feelings().keys()].sort();
     if (list.childElementCount !== names.length) {
         list.replaceChildren(...names.map((value) => Object.assign(document.createElement('option'), { value })));
     }
@@ -206,50 +206,49 @@ let [question, asked] = [0, 0];
 function guess() {
     if (feeling.hidden) return;
     const at = feeling.firstElementChild.open && (field.value || document.activeElement === field);
-    if (partner.asks()) [question, asked] = [partner.asks(), partner.line()];
-    else if (!at || partner.line() !== asked) question = 0;
-    const n = partner.behind();
-    const name = [...partner.feelings()].find(([, v]) => v === Math.abs(n))?.[0];
+    if (responder.asks()) [question, asked] = [responder.asks(), responder.line()];
+    else if (!at || responder.line() !== asked) question = 0;
+    const n = responder.behind();
+    const name = [...responder.feelings()].find(([, v]) => v === Math.abs(n))?.[0];
     const text = question ? 'What was behind that face?' : name ? `I think: ${n < 0 ? 'the opposite of ' : ''}${name}` : 'What is behind your face?';
     if (head.textContent !== text) head.textContent = text;
     show.textContent = question ? 'Answer' : 'Show it';
-    memory.textContent = partner.known() ? 'Forget me' : 'Remember me';
-    const count = partner.remembered();
-    if (!partner.known()) note.textContent = 'I forget what you show me when you go.';
+    memory.textContent = responder.known() ? 'Forget me' : 'Remember me';
+    const count = responder.remembered();
+    if (!responder.known()) note.textContent = 'I forget what you show me when you go.';
     else note.textContent = Number.isNaN(count) ? 'My memory of you is not open.' : `I remember ${count} of your faces.`;
 }
-if (partner) {
+if (responder) {
     heard();
     setInterval(guess, 200);
 }
 
-/// Mirror, rapport or social. While they answer, the meter fills with closeness; once it
-/// is full they go on to the third by themselves.
+/// The mode. In the second the meter fills; once it is full the third begins by itself.
 const ways = document.getElementById('ways');
-const closeness = ways.querySelector('meter');
-if (partner) {
-    ways.addEventListener('change', (e) => partner.be(Number(e.target.value)));
+const progress = ways.querySelector('meter');
+if (responder) {
+    ways.addEventListener('change', (e) => responder.use(Number(e.target.value)));
     ways.addEventListener('pointerdown', (e) => e.stopPropagation());
-    ways.querySelector(`[value="${partner.way()}"]`).checked = true;
+    ways.querySelector(`[value="${responder.way()}"]`).checked = true;
     setInterval(() => {
-        ways.hidden = !partner.line();
-        closeness.hidden = partner.way() !== 2 || Number.isNaN(partner.close());
-        if (!closeness.hidden) closeness.value = partner.close();
+        ways.hidden = !responder.line();
+        progress.hidden = responder.way() !== 2 || Number.isNaN(responder.progress());
+        if (!progress.hidden) progress.value = responder.progress();
     }, 200);
 }
 
 async function tell() {
     const name = field.value.trim();
-    const number = partner.feelings().get(name);
+    const number = responder.feelings().get(name);
     if (!number) return instead('Pick one of the feelings in the list first.', 'Close', null, rest);
     if (question) {
         const to = question;
         [question, field.value] = [0, ''];
         feeling.firstElementChild.open = false;
-        if (partner.line() === asked && partner.explains(number, to)) return instead(`Thank you. That was ${name}.`, 'Good', null, rest);
+        if (responder.line() === asked && responder.explains(number, to)) return instead(`Thank you. That was ${name}.`, 'Good', null, rest);
         return instead('The connection is gone, so I did not get it.', 'Close', null, rest);
     }
-    const line = partner.line();
+    const line = responder.line();
     const lost = () => instead('The connection is gone, so I did not get it. Please try again in a moment.', 'Again', 'Close', tell);
     if (!line) return lost();
     const mine = ++course;
@@ -258,19 +257,19 @@ async function tell() {
     let [spent, before, said] = [0, performance.now(), false];
     while (spent < READY_MS + SAY_MS && mine === course) {
         const now = await new Promise(requestAnimationFrame);
-        if (mine === course && partner.line() !== line) return lost();
+        if (mine === course && responder.line() !== line) return lost();
         if (window.__mythFaceScores) spent += Math.min(now - before, 200);
         before = now;
         bar.value = Math.max(0, spent - READY_MS) / SAY_MS;
-        if (!said && spent > READY_MS) [said] = [true, partner.says(number)];
+        if (!said && spent > READY_MS) [said] = [true, responder.says(number)];
     }
-    if (said) partner.says(0);
+    if (said) responder.says(0);
     if (mine === course) say(`I have seen it: ${name}. Show me again later and I will know it.`, 'Again', 'Close', tell);
 }
 
 function rememberMe() {
-    if (partner.known()) return instead('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); partner.forget(); });
-    instead(`Shall I remember you? ${partner.host} then keeps the faces you explain from now on: 52 numbers each, what you said, and how it was for me. No picture, no name. You can have it deleted here at any time.`, 'Remember me', 'Not now', () => { rest(); partner.keep(); });
+    if (responder.known()) return instead('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); responder.forget(); });
+    instead(`Shall I remember you? ${responder.host} then keeps the faces you explain from now on: 52 numbers each, what you said, and the state of the service at that moment. No picture, no name. You can have it deleted here at any time.`, 'Remember me', 'Not now', () => { rest(); responder.keep(); });
 }
 show.addEventListener('click', tell);
 // The list offers only what fits the text that is there.

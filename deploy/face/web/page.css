@@ -120,7 +120,7 @@ h1 {
     cursor: pointer;
 }
 
-/* What the person feels, and what a partner makes of their face. */
+/* The label of a face, given or suggested. */
 #feeling {
     position: fixed;
     right: calc(40% + 0.75rem);
@@ -208,7 +208,7 @@ h1 {
     }
 }
 
-/* How whoever answers is with the person: a switch at the top of the face. */
+/* The mode: a switch at the top of the face. */
 #ways {
     position: fixed;
     inset: calc(0.5rem + env(safe-area-inset-top)) 0 auto 60%;

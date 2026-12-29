@@ -1,11 +1,11 @@
 //! Serves the face mirror: the page, the two wasm modules, the models and the
 //! photographs of the face that mirrors. It receives nothing but requests for files; camera pictures and
 //! readings stay in the visitor's browser, unless the page was opened with the key
-//! of a partner, see `PARTNER_URL`.
+//! of a responder, see `RESPONDER_URL`.
 //!
 //! `PORT` is the port (8080 without it), `SERVE_DIR` the folder (`/srv`).
-//! `PARTNER_URL` is a `wss://` address that answers a face with a face, see
-//! `web/partner.js`; without it there is none and the page mirrors.
+//! `RESPONDER_URL` is a `wss://` address that computes the drawn face, see
+//! `web/responder.js`; without it there is none and the page mirrors.
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
@@ -25,8 +25,8 @@ async fn main() {
         .await
         .unwrap_or_else(|e| panic!("bind {address}: {e}"));
     eprintln!("face page on {address}, serving {dir}");
-    let partner = std::env::var("PARTNER_URL").unwrap_or_default();
-    let site = server::app(dir.into(), &partner).unwrap_or_else(|e| panic!("{e}"));
+    let responder = std::env::var("RESPONDER_URL").unwrap_or_default();
+    let site = server::app(dir.into(), &responder).unwrap_or_else(|e| panic!("{e}"));
     axum::serve(listener, site).await.expect("server");
 }
 
@@ -53,7 +53,7 @@ mod server {
     const NEEDED: [&str; 24] = [
         "own.js",
         "page.js",
-        "partner.js",
+        "responder.js",
         "picture.js",
         "worker.js",
         "pkg/face_landmarker_witness_bg.wasm",
@@ -102,13 +102,13 @@ mod server {
         })
     }
 
-    /// The site, with the address of a partner or none.
+    /// The site, with the address of a responder or none.
     ///
     /// # Errors
     /// The address is no plain `wss://` one.
-    pub fn app(dir: PathBuf, partner: &str) -> Result<Router, String> {
-        if !partner.is_empty() && !plain_address(partner) {
-            return Err("PARTNER_URL is no plain wss:// address".into());
+    pub fn app(dir: PathBuf, responder: &str) -> Result<Router, String> {
+        if !responder.is_empty() && !plain_address(responder) {
+            return Err("RESPONDER_URL is no plain wss:// address".into());
         }
         let empty = face_page::Surface::default()
             .show(&[0.0; face_page::FIELDS.len()])
@@ -116,13 +116,13 @@ mod server {
         let page = PAGE
             .replace("{theme}", THEME)
             .replace("{surface}", &empty)
-            .replace("{partner}", partner);
+            .replace("{responder}", responder);
         // The camera is for this page alone, and nothing is fetched from or
         // sent to another host.
         let policy = format!(
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
              style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
-             connect-src 'self' {partner}; \
+             connect-src 'self' {responder}; \
              object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         );
         let headers = [
@@ -232,16 +232,16 @@ mod server {
         }
 
         #[tokio::test]
-        async fn a_partner_is_an_address_and_nothing_else() {
-            let url = "wss://partner.example.org/face";
-            let r = ask(&app(folder("partner"), url).unwrap(), START).await;
+        async fn a_responder_is_an_address_and_nothing_else() {
+            let url = "wss://responder.example.org/face";
+            let r = ask(&app(folder("responder"), url).unwrap(), START).await;
             let policy = r.headers()[header::CONTENT_SECURITY_POLICY]
                 .to_str()
                 .unwrap();
             assert!(policy.contains(&format!("connect-src 'self' {url};")));
-            assert!(text(r).await.contains(&format!("data-partner=\"{url}\"")));
+            assert!(text(r).await.contains(&format!("data-responder=\"{url}\"")));
             let r = ask(&app(folder("alone"), "").unwrap(), START).await;
-            assert!(text(r).await.contains("data-partner=\"\""));
+            assert!(text(r).await.contains("data-responder=\"\""));
             for bad in [
                 "https://x.example",
                 "wss://",

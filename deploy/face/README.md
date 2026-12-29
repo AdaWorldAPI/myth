@@ -17,17 +17,17 @@ Everything runs in the visitor's browser; the server hands out files.
   by hand, so that the steps are even; the landmarker reads .60 on both.
 - When nobody has been in view, or looked at the face, for ten seconds, the
   picture draws back and the head goes down on the arms. It comes up as soon as
-  somebody is back. Without a partner the page does not know where the eyes look,
+  somebody is back. Without a responder the page does not know where the eyes look,
   and only an empty view counts.
-- `web/partner.js` lets somebody else answer. If the server knows a
-  `PARTNER_URL` and the page is opened with `#partner=<key>`, the readings (52
+- `web/responder.js` lets a service compute the drawn face. If the server knows a
+  `RESPONDER_URL` and the page is opened with `#responder=<key>`, the readings (52
   numbers and where the eyes look, never a picture) go to that address, and the
   face shows what comes back instead of a copy. The page then asks the person to
   look at the face and tap once; before that, where they look counts as not known.
   Without both the page only mirrors.
-  With a partner there is a switch: *Mirror* copies, *Rapport* answers a face with
-  another one, *Social* also begins by itself. What that looks like is up to the
-  partner; the page only sends the number and keeps it in the browser.
+  With a responder there is a mode switch: *Mirror* copies, *Respond* shows another
+  expression, *Interact* also moves by itself. The service decides what that looks
+  like; the page only sends the number and keeps it in the browser.
 - `web/own.js` learns the person's face in 40 seconds: how it reads at rest
   from every angle, and how far each expression goes. From then on the readings
   and the face go by that person's own range. It stays in the browser. Test:

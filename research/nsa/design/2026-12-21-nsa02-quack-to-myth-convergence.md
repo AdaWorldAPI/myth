@@ -125,14 +125,14 @@ fails for this workload and a specialized direct kernel (the status quo:
 CC's streaming harness) is the right architecture. The relational
 formulation does not win by default; it must earn its cost at L1.
 
-## 8. Section 8 note (Jarvis generalization)
+## 8. Section 8 note (agent generalization)
 
 Structural correspondence documented per brief (perception: expensive
 inference = reference frame, resident deltas update it, unexplained
 change triggers reconsideration; cognition: LLM proposal = interpretation,
 lance-graph retains observations/provenance, deterministic execution for
 admitted readings, contradictions trigger review). AriGraph/EPI5/HHTL/
-DeepNSM-v2/rig/rs-graph-llm/lance-graph-flow/ada-rs/Jarvis named as
+DeepNSM-v2/rig/rs-graph-llm/lance-graph-flow named as
 conceptual analogues only; no scope expansion, no implementation.
 Episodic observation ≠ admitted knowledge is the load-bearing rule and
 matches the sealed-reference/version discipline above.
