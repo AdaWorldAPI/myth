@@ -203,6 +203,7 @@ h1 {
         right: auto;
         left: calc(0.5rem + env(safe-area-inset-left));
         bottom: calc(0.5rem + env(safe-area-inset-bottom));
+        width: min(19rem, 66%);
         font-size: 0.75rem;
     }
 }
@@ -242,9 +243,14 @@ h1 {
 
 /* Fingers: a button as tall as a fingertip. */
 @media (pointer: coarse) {
-    .fieldview-action, #readings summary, #feeling summary {
+    .fieldview-action, #readings summary {
         min-height: 2.75rem;
         line-height: 2.75rem;
         padding-block: 0;
+    }
+
+    /* This one can take two lines. */
+    #feeling summary {
+        padding-block: 0.75rem;
     }
 }

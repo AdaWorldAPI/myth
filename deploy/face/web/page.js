@@ -192,6 +192,7 @@ async function tell() {
     const number = partner.feelings().get(name);
     if (!number) return say('Pick one of the feelings in the list first.', 'Close', null, rest);
     const mine = ++course;
+    feeling.firstElementChild.open = false; // it lies over the person's own face
     say(`Show it now: ${name}`, null, 'Stop');
     let [spent, before, said] = [0, performance.now(), false];
     while (spent < READY_MS + SAY_MS && mine === course) {
@@ -210,6 +211,8 @@ function rememberMe() {
     say(`Shall I remember you? ${partner.host} then keeps the faces you explain from now on: 52 numbers each, what you said, and how it was for me. No picture, no name. You can have it deleted here at any time.`, 'Remember me', 'Not now', () => { rest(); partner.keep(); });
 }
 show.addEventListener('click', tell);
+// The list offers only what fits the text that is there.
+field.addEventListener('focus', () => { field.value = ''; });
 memory.addEventListener('click', rememberMe);
 
 // A tap on these is not the "I look into the camera" tap.
