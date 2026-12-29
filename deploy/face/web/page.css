@@ -170,6 +170,23 @@ h1 {
     }
 }
 
+/* What the page asks for when somebody else answers: at the top of the face, out
+   of the way of `#learn`. A tap goes through it to the face. */
+#meet {
+    position: fixed;
+    inset: calc(0.75rem + env(safe-area-inset-top)) 0 auto 60%;
+    width: min(20rem, 80%);
+    margin: 0 auto;
+    box-sizing: border-box;
+    padding: 0.5rem 1rem;
+    text-align: center;
+    pointer-events: none;
+}
+
+#meet[hidden] {
+    display: none;
+}
+
 /* What the page asks for while it learns a face: at the foot of the face, where
    the person looks. */
 #learn {
@@ -197,6 +214,11 @@ h1 {
 }
 
 @media (max-aspect-ratio: 1/1) {
+    #meet {
+        inset-inline: 0;
+        width: min(24rem, 92%);
+    }
+
     #learn {
         inset: auto 0 calc(45% + 0.5rem);
         width: min(24rem, 92%);

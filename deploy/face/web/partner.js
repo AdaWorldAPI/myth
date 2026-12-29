@@ -2,8 +2,8 @@
 // address, a frame a message; what comes back is shown instead of a copy.
 //
 // Little-endian. There: 52 scores as f32 in the landmarker's order and one byte
-// for where the eyes look (0 not known, 1 into the camera, 3 away); nothing for
-// nobody in view. Back: 52 scores and the width of the pupils, all f32.
+// for where the eyes look (0 not known, 1 at the place looked at during the tap,
+// 3 away); nothing for nobody in view. Back: 52 scores and the width of the pupils, all f32.
 //
 // The key is in the fragment of the page's address, which no browser sends to a
 // server, and goes out only as a subprotocol to that one address.
