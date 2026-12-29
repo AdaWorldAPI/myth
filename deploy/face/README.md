@@ -9,6 +9,11 @@ Everything runs in the visitor's browser; the server hands out files.
   face lies in every picture. A reading moves the net between the pictures and
   fades them along with it, so at full strength the photograph itself is on
   the screen. Nothing in it is drawn or painted.
+- `web/partner.js` lets somebody else answer. If the server knows a
+  `PARTNER_URL` and the page is opened with `#partner=<key>`, the readings (52
+  numbers and where the eyes look, never a picture) go to that address, and the
+  face shows what comes back instead of a copy. Without both the page only
+  mirrors.
 - `src/lib.rs` is the readings panel: an [a2ui](https://github.com/AdaWorldAPI/a2ui-rs)
   surface over the class `face` (`0x0A05`), one byte per field, a click as an
   ordinal. The server and the page render it with the same code.

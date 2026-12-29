@@ -1,8 +1,11 @@
 //! Serves the face mirror: the page, the two wasm modules, the models and the
 //! pictures of the face that mirrors. It receives nothing but requests for files; camera pictures and
-//! readings stay in the visitor's browser.
+//! readings stay in the visitor's browser, unless the page was opened with the key
+//! of a partner, see `PARTNER_URL`.
 //!
 //! `PORT` is the port (8080 without it), `SERVE_DIR` the folder (`/srv`).
+//! `PARTNER_URL` is a `wss://` address that answers a face with a face, see
+//! `web/partner.js`; without it there is none and the page mirrors.
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
@@ -22,9 +25,9 @@ async fn main() {
         .await
         .unwrap_or_else(|e| panic!("bind {address}: {e}"));
     eprintln!("face page on {address}, serving {dir}");
-    axum::serve(listener, server::app(dir.into()))
-        .await
-        .expect("server");
+    let partner = std::env::var("PARTNER_URL").unwrap_or_default();
+    let site = server::app(dir.into(), &partner).unwrap_or_else(|e| panic!("{e}"));
+    axum::serve(listener, site).await.expect("server");
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -46,8 +49,9 @@ mod server {
     const PAGE: &str = include_str!("../web/index.html");
 
     /// Without these the page cannot work.
-    const NEEDED: [&str; 11] = [
+    const NEEDED: [&str; 12] = [
         "page.js",
+        "partner.js",
         "picture.js",
         "worker.js",
         "pkg/face_landmarker_witness_bg.wasm",
@@ -73,13 +77,41 @@ mod server {
         dir: PathBuf,
     }
 
-    pub fn app(dir: PathBuf) -> Router {
+    /// Whether this can stand in the page and its policy as it is.
+    fn plain_address(url: &str) -> bool {
+        let rest = url
+            .strip_prefix("wss://")
+            .or(url.strip_prefix("ws://localhost:"));
+        rest.is_some_and(|r| {
+            !r.is_empty()
+                && r.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-./:".contains(&b))
+        })
+    }
+
+    /// The site, with the address of a partner or none.
+    ///
+    /// # Errors
+    /// The address is no plain `wss://` one.
+    pub fn app(dir: PathBuf, partner: &str) -> Result<Router, String> {
+        if !partner.is_empty() && !plain_address(partner) {
+            return Err("PARTNER_URL is no plain wss:// address".into());
+        }
         let empty = face_page::Surface::default()
             .show(&[0.0; face_page::FIELDS.len()])
             .expect("the page's own frame");
-        let page = PAGE.replace("{theme}", THEME).replace("{surface}", &empty);
+        let page = PAGE
+            .replace("{theme}", THEME)
+            .replace("{surface}", &empty)
+            .replace("{partner}", partner);
         // The camera is for this page alone, and nothing is fetched from or
         // sent to another host.
+        let policy = format!(
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
+             style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+             connect-src 'self' {partner}; \
+             object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        );
         let headers = [
             (header::CACHE_CONTROL, "no-cache"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
@@ -88,12 +120,7 @@ mod server {
                 HeaderName::from_static("permissions-policy"),
                 "camera=(self), microphone=(), geolocation=()",
             ),
-            (
-                header::CONTENT_SECURITY_POLICY,
-                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
-                 style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
-                 object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-            ),
+            (header::CONTENT_SECURITY_POLICY, policy.as_str()),
         ];
         let files = ServeDir::new(&dir).precompressed_gzip();
         let mut app = Router::new()
@@ -105,10 +132,10 @@ mod server {
         for (name, value) in headers {
             app = app.layer(SetResponseHeaderLayer::overriding(
                 name,
-                HeaderValue::from_static(value),
+                HeaderValue::from_str(value).map_err(|e| e.to_string())?,
             ));
         }
-        app
+        Ok(app)
     }
 
     async fn index(State(site): State<Arc<Site>>, RawQuery(query): RawQuery) -> Response {
@@ -162,7 +189,7 @@ mod server {
 
         #[tokio::test]
         async fn the_root_leads_to_the_head_and_the_page_carries_the_surface() {
-            let app = app(folder("root"));
+            let app = app(folder("root"), "").unwrap();
             let r = ask(&app, "/").await;
             assert_eq!(r.status(), StatusCode::TEMPORARY_REDIRECT);
             assert_eq!(r.headers()[header::LOCATION], START);
@@ -173,7 +200,7 @@ mod server {
 
         #[tokio::test]
         async fn only_what_is_there_is_served_and_only_to_this_page() {
-            let app = app(folder("files"));
+            let app = app(folder("files"), "").unwrap();
             let r = ask(&app, "/pkg/face_landmarker_witness_bg.wasm").await;
             assert_eq!(r.headers()[header::CONTENT_TYPE], "application/wasm");
             let policy = r.headers()["permissions-policy"].to_str().unwrap();
@@ -189,9 +216,31 @@ mod server {
         }
 
         #[tokio::test]
+        async fn a_partner_is_an_address_and_nothing_else() {
+            let url = "wss://partner.example.org/face";
+            let r = ask(&app(folder("partner"), url).unwrap(), START).await;
+            let policy = r.headers()[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap();
+            assert!(policy.contains(&format!("connect-src 'self' {url};")));
+            assert!(text(r).await.contains(&format!("data-partner=\"{url}\"")));
+            let r = ask(&app(folder("alone"), "").unwrap(), START).await;
+            assert!(text(r).await.contains("data-partner=\"\""));
+            for bad in [
+                "https://x.example",
+                "wss://",
+                "wss://x' *",
+                "wss://x\"><b>",
+                "ws://x",
+            ] {
+                assert!(app(folder("bad"), bad).is_err(), "{bad}");
+            }
+        }
+
+        #[tokio::test]
         async fn health_fails_when_a_model_is_gone() {
             let dir = folder("health");
-            let app = app(dir.clone());
+            let app = app(dir.clone(), "").unwrap();
             assert_eq!(ask(&app, "/health").await.status(), StatusCode::OK);
             std::fs::remove_file(dir.join("models/face_blendshapes.tflite")).unwrap();
             let r = ask(&app, "/health").await;

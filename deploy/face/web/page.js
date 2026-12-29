@@ -3,6 +3,7 @@
 // surface, rendered here by the same Rust the server uses.
 import startMirror from './pkg/face_landmarker_witness.js';
 import startPanel, { Panel } from './panel/face_page.js';
+import { meet } from './partner.js';
 import { mix, picture } from './picture.js';
 
 const box = document.getElementById('readings');
@@ -12,6 +13,9 @@ const mirrored = new URLSearchParams(location.search).get('mirror') !== '0';
 canvas.classList.toggle('mirrored', mirrored);
 
 startMirror().catch((e) => { status.textContent = 'The mirror did not load: ' + e; });
+
+/// Somebody who answers with a face of their own, if there is one.
+const partner = meet(document.body.dataset.partner, (line) => { document.getElementById('privacy').textContent = line; });
 
 /// How long the picture takes to go most of the way to a new reading: short
 /// enough not to be seen as delay, long enough to hide the steps between.
@@ -25,8 +29,10 @@ function move(draw) {
     let last = performance.now();
     const frame = (time) => {
         const scores = window.__mythFaceScores;
+        partner?.sees(scores);
         if (scores) {
-            const goal = flat(mix(scores, scores.mouthGap), [scores.turn, scores.nod - UPRIGHT, scores.tilt].map((v) => v || 0));
+            const face = partner?.answers() ?? scores;
+            const goal = flat(mix(face, face.mouthGap), [scores.turn, scores.nod - UPRIGHT, scores.tilt].map((v) => v || 0));
             const step = 1 - Math.exp(-Math.max(0, time - last) / GLIDE_MS);
             now = now.map((v, i) => v + (goal[i] - v) * step);
         }
