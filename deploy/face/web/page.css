@@ -170,6 +170,39 @@ h1 {
     }
 }
 
+/* What the page asks for while it learns a face: at the foot of the face, where
+   the person looks. */
+#learn {
+    position: fixed;
+    inset: auto 0 2rem 60%;
+    width: min(20rem, 80%);
+    margin-inline: auto;
+    box-sizing: border-box;
+    padding: 0.75rem 1rem;
+    text-align: center;
+    font-size: 1.0625rem;
+}
+
+#learn p {
+    margin: 0 0 0.5rem;
+}
+
+#learn progress {
+    width: 100%;
+    accent-color: var(--accent);
+}
+
+#learn[hidden], #learn [hidden] {
+    display: none;
+}
+
+@media (max-aspect-ratio: 1/1) {
+    #learn {
+        inset: auto 0 calc(45% + 0.5rem);
+        width: min(24rem, 92%);
+    }
+}
+
 /* Fingers: a button as tall as a fingertip. */
 @media (pointer: coarse) {
     .fieldview-action, #readings summary {

@@ -30,7 +30,8 @@ pub const FIELDS: [(&str, &str); 8] = [
 ];
 
 /// The actions; the index is the ordinal a click sends.
-const ACTIONS: [&str; 1] = ["Mirror on / off"];
+/// The second one is carried out by the page itself, see `web/own.js`.
+const ACTIONS: [&str; 2] = ["Mirror on / off", "Learn my face"];
 
 /// The surface over the face in front of the camera.
 pub struct Surface(FieldviewClient);
@@ -140,6 +141,12 @@ mod browser {
             super::FIELDS.iter().map(|f| f.1.to_owned()).collect()
         }
 
+        /// The captions of the fields, in the same order.
+        #[must_use]
+        pub fn captions() -> Vec<String> {
+            super::FIELDS.iter().map(|f| f.0.to_owned()).collect()
+        }
+
         /// Render the surface with these scores.
         ///
         /// # Errors
@@ -192,7 +199,7 @@ mod tests {
         let off = act(&s.invoke(0), start).unwrap();
         assert_eq!(off, "?models=/models&view=measure&mirror=0");
         assert_eq!(act(&s.invoke(0), &off).unwrap(), start);
-        assert_eq!(act(&s.invoke(1), start), None, "no such action");
+        assert_eq!(act(&s.invoke(1), start), None, "the page does that one");
         assert_eq!(act(b"nonsense", start), None);
     }
 }

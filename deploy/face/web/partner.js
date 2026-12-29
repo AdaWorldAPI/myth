@@ -9,8 +9,9 @@
 // server, and goes out only as a subprotocol to that one address.
 const CHANNELS = 52;
 
-/// How far the mouth is open per score of `jawOpen`, as read on the pictures.
-const GAP_PER_JAW = 1.45;
+/// How far the mouth is open at a score of `jawOpen`, as read on the pictures:
+/// 0.07 on the one with parted lips, 0.87 on the one with the jaw dropped.
+const gap = (jaw) => (jaw < 0.07 ? jaw * 1.6 : 0.112 + (jaw - 0.07) * 0.56);
 
 const AGAIN_MS = 3000;
 
@@ -37,7 +38,7 @@ export function meet(address, says) {
             const face = new Float32Array(data);
             if (face.length !== CHANNELS + 1 || !names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
-            answer.mouthGap = answer.jawOpen * GAP_PER_JAW;
+            answer.mouthGap = gap(answer.jawOpen);
         };
         // Gone: the page mirrors until they are back.
         socket.onclose = () => { answer = null; sent = undefined; setTimeout(open, AGAIN_MS); };
