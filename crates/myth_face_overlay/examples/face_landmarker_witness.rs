@@ -1456,7 +1456,10 @@ mod web {
             let size = window_size(window);
             let scene = engine.scene_manager.create_active();
             let camera_node = spawn_camera(scene, size);
-            window.set_title("Face Landmarker witness [oracle lane: evidence, not production]");
+            // A page that shows the readings in its own way has its own title.
+            if !measure {
+                window.set_title("Face Landmarker witness [oracle lane: evidence, not production]");
+            }
             Self {
                 shared,
                 worker,
