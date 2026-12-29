@@ -3,7 +3,15 @@
 //
 // Little-endian. There: 52 scores as f32 in the landmarker's order and one byte
 // for where the eyes look (0 not known, 1 into the camera, 3 away); nothing for
-// nobody in view. Back: 52 scores and the width of the pupils, all f32.
+// nobody in view; two bytes, an i16, for the feeling the person says is behind their
+// face from now on, 0 for none. Back: 52 scores, the width of the pupils, the feeling
+// they take to be behind the person's face (0 for none known) and how many such
+// sayings they remember (NaN if they keep nothing), all f32; and once, as a text, the
+// names of the feelings, a number, a tab and a name on each line.
+//
+// They remember a person between two visits only if the person wants it. Then this
+// page makes up a code, keeps it in this browser and sends it along as another
+// subprotocol. One byte asks them to delete everything; an empty text says it is done.
 //
 // The key is in the fragment of the page's address, which no browser sends to a
 // server, and goes out only as a subprotocol to that one address.
@@ -19,7 +27,19 @@ const AGAIN_MS = 3000;
 /// connection with an exception.
 const KEY = /^[A-Za-z0-9_-]{24,}$/;
 
-export function meet(address, says) {
+const PLACE = 'face-page.partner.1';
+
+/// The names as they are sent, by name.
+export const named = (text) => new Map(text.split('\n').filter(Boolean).map((l) => l.split('\t')).map(([n, name]) => [name, Number(n)]));
+
+export function code() {
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_');
+}
+
+/// `says` is told what happens to the readings, `news` whenever something else is to
+/// be shown: names came, or everything was deleted (`true`) or was not (`false`).
+export function meet(address, says, news = () => {}) {
     const key = new URLSearchParams(location.hash.slice(1)).get('partner');
     if (!address || !key) return null;
     if (!KEY.test(key)) {
@@ -31,23 +51,70 @@ export function meet(address, says) {
     let answer = null;
     let names = [];
     let sent;
+    let feelings = new Map();
+    let [behind, remembered, deleting, wait] = [0, NaN, false, AGAIN_MS];
+    let mine = null;
+    try { mine = localStorage.getItem(PLACE); } catch { /* no storage, nobody to remember */ }
     const open = () => {
-        socket = new WebSocket(address, ['face', key]);
+        wait = AGAIN_MS;
+        socket = new WebSocket(address, ['face', key, ...(mine ? [mine] : [])]);
         socket.binaryType = 'arraybuffer';
         socket.onmessage = ({ data }) => {
+            if (data === '') {
+                [deleting, mine] = [false, null];
+                try { localStorage.removeItem(PLACE); } catch { /* it was never there */ }
+                return news(true);
+            }
+            if (typeof data === 'string') {
+                feelings = named(data);
+                return news();
+            }
             const face = new Float32Array(data);
-            if (face.length !== CHANNELS + 1 || !names.length) return;
+            if (face.length <= CHANNELS) return;
+            [behind, remembered] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN];
+            if (!names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
             answer.mouthGap = gap(answer.jawOpen);
         };
         // Gone: the page mirrors until they are back.
-        socket.onclose = () => { answer = null; sent = undefined; setTimeout(open, AGAIN_MS); };
+        socket.onclose = () => {
+            if (deleting) news(false);
+            [answer, sent, behind, remembered, deleting] = [null, undefined, 0, NaN, false];
+            setTimeout(open, wait);
+        };
     };
     open();
+    const ready = () => socket.readyState === WebSocket.OPEN;
     return {
+        host: new URL(address).host,
         answers: () => answer,
+        /// Every feeling with a name, by name.
+        feelings: () => feelings,
+        /// What they take to be behind the face in view, 0 if they do not know.
+        behind: () => behind,
+        /// How many sayings they remember, NaN if they keep nothing.
+        remembered: () => remembered,
+        /// Whether this person asked to be remembered.
+        known: () => Boolean(mine),
+        /// This feeling is behind the face from now on; 0 for nothing more said.
+        says(feeling) {
+            if (ready()) socket.send(new Int16Array([feeling]));
+        },
+        /// Be somebody they remember, from now on.
+        keep() {
+            mine = code();
+            try { localStorage.setItem(PLACE, mine); } catch { /* until the page is closed */ }
+            wait = 0;
+            socket.close();
+        },
+        /// Have everything deleted; `news` says how it went.
+        forget() {
+            if (!ready()) return news(false);
+            deleting = true;
+            socket.send(new Uint8Array(1));
+        },
         sees(scores) {
-            if (scores === sent || socket.readyState !== WebSocket.OPEN) return;
+            if (scores === sent || !ready()) return;
             sent = scores;
             if (!scores) return socket.send(new ArrayBuffer(0));
             names = Object.keys(scores).slice(0, CHANNELS);
