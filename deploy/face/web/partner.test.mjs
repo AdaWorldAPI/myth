@@ -53,6 +53,15 @@ test('names come as a text and a feeling goes out as two bytes', () => {
     assert.equal(named('').size, 0);
 });
 
+test('another connection has another number, and none has none', () => {
+    const { partner, lines } = page();
+    assert.equal(partner.line(), 1);
+    lines[0].close();
+    assert.equal(partner.line(), 2);
+    lines[1].readyState = 3;
+    assert.equal(partner.line(), 0);
+});
+
 test('nobody is known who did not ask for it', () => {
     const { partner, lines, stored, waits } = page();
     assert.deepEqual([lines[0].protocols, partner.known()], [['face', KEY], false]);

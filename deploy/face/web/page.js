@@ -108,6 +108,12 @@ function say(text, first, second, next = teach) {
     lesson.hidden = false;
 }
 
+/// Says something that ends what is being learned or told.
+function instead(...what) {
+    course++;
+    say(...what);
+}
+
 async function teach() {
     const mine = ++course;
     const steps = [];
@@ -162,8 +168,8 @@ const [show, memory] = feeling.querySelectorAll('button');
 const SAY_MS = 1500;
 
 heard = (gone) => {
-    if (gone === true) say('Everything about you is deleted.', 'Good', null, rest);
-    if (gone === false) say('It could not be deleted now. Please try again in a moment.', 'Close', null, rest);
+    if (gone === true) instead('Everything about you is deleted.', 'Good', null, rest);
+    if (gone === false) instead('It could not be deleted now. Please try again in a moment.', 'Close', null, rest);
     const names = [...partner.feelings().keys()].sort();
     if (list.childElementCount !== names.length) {
         list.replaceChildren(...names.map((value) => Object.assign(document.createElement('option'), { value })));
@@ -190,13 +196,17 @@ if (partner) {
 async function tell() {
     const name = field.value.trim();
     const number = partner.feelings().get(name);
-    if (!number) return say('Pick one of the feelings in the list first.', 'Close', null, rest);
+    if (!number) return instead('Pick one of the feelings in the list first.', 'Close', null, rest);
+    const line = partner.line();
+    const lost = () => instead('The connection is gone, so I did not get it. Please try again in a moment.', 'Again', 'Close', tell);
+    if (!line) return lost();
     const mine = ++course;
     feeling.firstElementChild.open = false; // it lies over the person's own face
     say(`Show it now: ${name}`, null, 'Stop');
     let [spent, before, said] = [0, performance.now(), false];
     while (spent < READY_MS + SAY_MS && mine === course) {
         const now = await new Promise(requestAnimationFrame);
+        if (mine === course && partner.line() !== line) return lost();
         if (window.__mythFaceScores) spent += Math.min(now - before, 200);
         before = now;
         bar.value = Math.max(0, spent - READY_MS) / SAY_MS;
@@ -207,8 +217,8 @@ async function tell() {
 }
 
 function rememberMe() {
-    if (partner.known()) return say('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); partner.forget(); });
-    say(`Shall I remember you? ${partner.host} then keeps the faces you explain from now on: 52 numbers each, what you said, and how it was for me. No picture, no name. You can have it deleted here at any time.`, 'Remember me', 'Not now', () => { rest(); partner.keep(); });
+    if (partner.known()) return instead('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); partner.forget(); });
+    instead(`Shall I remember you? ${partner.host} then keeps the faces you explain from now on: 52 numbers each, what you said, and how it was for me. No picture, no name. You can have it deleted here at any time.`, 'Remember me', 'Not now', () => { rest(); partner.keep(); });
 }
 show.addEventListener('click', tell);
 // The list offers only what fits the text that is there.

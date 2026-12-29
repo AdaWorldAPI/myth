@@ -52,11 +52,11 @@ export function meet(address, says, news = () => {}) {
     let names = [];
     let sent;
     let feelings = new Map();
-    let [behind, remembered, deleting, wait] = [0, NaN, false, AGAIN_MS];
+    let [behind, remembered, deleting, wait, times] = [0, NaN, false, AGAIN_MS, 0];
     let mine = null;
     try { mine = localStorage.getItem(PLACE); } catch { /* no storage, nobody to remember */ }
     const open = () => {
-        wait = AGAIN_MS;
+        [wait, times] = [AGAIN_MS, times + 1];
         socket = new WebSocket(address, ['face', key, ...(mine ? [mine] : [])]);
         socket.binaryType = 'arraybuffer';
         socket.onmessage = ({ data }) => {
@@ -94,6 +94,9 @@ export function meet(address, says, news = () => {}) {
         behind: () => behind,
         /// How many sayings they remember, NaN if they keep nothing.
         remembered: () => remembered,
+        /// The connection there is, by number, 0 while there is none. What was said on
+        /// another one may not have arrived.
+        line: () => (ready() ? times : 0),
         /// Whether this person asked to be remembered.
         known: () => Boolean(mine),
         /// This feeling is behind the face from now on; 0 for nothing more said.
