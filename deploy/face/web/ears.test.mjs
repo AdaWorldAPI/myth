@@ -39,6 +39,14 @@ test('a voice is heard in a loud room too', () => {
     assert.equal(cuts(sound(0.02, 1500), sound(0.12, 30), sound(0.02, 40)).length, 1);
 });
 
+test('a room that gets loud is taken for a voice only until it is known', () => {
+    const cutter = new Cutter();
+    sound(0.05, 1500).forEach((f) => cutter.hears(f));
+    assert.ok(!cutter.speaking);
+    const said = [...sound(0.3, 30), ...sound(0.05, 40)].map((f) => cutter.hears(f)).filter(Boolean);
+    assert.deepEqual(said.map((s) => s.length / FRAME), [10 + 30 + 22]);
+});
+
 test('somebody who does not stop is written down in pieces of 20 seconds', () => {
     const pieces = cuts(room, Array.from({ length: 30 }, () => [...sound(0.05, 40), ...sound(0.003, 5)]).flat());
     assert.deepEqual(pieces, [620, 620]);
