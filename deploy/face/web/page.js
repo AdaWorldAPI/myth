@@ -5,6 +5,7 @@ import startMirror from './pkg/face_landmarker_witness.js';
 import startPanel, { Panel } from './panel/face_page.js';
 import { meet } from './partner.js';
 import { mix, picture } from './picture.js';
+import { learn, own, READY_MS, recall, remember, share, STEPS } from './own.js';
 
 const box = document.getElementById('readings');
 const status = document.getElementById('witness-status');
@@ -24,18 +25,27 @@ const partner = meet(document.body.dataset.partner, (line) => { document.getElem
 /// enough not to be seen as delay, long enough to hide the steps between.
 const GLIDE_MS = 45;
 /// What the head reads as upright on the pictures themselves.
-const UPRIGHT = 6;
+const UPRIGHT = -4;
+
+/// What the page knows of this person's face, and the readings seen through it.
+let known = recall();
+let raw, seen;
+function readings() {
+    const scores = window.__mythFaceScores;
+    if (scores !== raw) [raw, seen] = [scores, own(scores, known)];
+    return seen;
+}
 
 function move(draw) {
     const flat = (m, t) => [m.laugh, m.open, ...m.smile, ...m.shut, ...t];
     let now = flat(mix({}, 0), [0, 0, 0]);
     let last = performance.now();
     const frame = (time) => {
-        const scores = window.__mythFaceScores;
+        const scores = readings();
         partner?.sees(scores);
         if (scores) {
             const face = partner?.answers() ?? scores;
-            const goal = flat(mix(face, face.mouthGap), [scores.turn, scores.nod - UPRIGHT, scores.tilt].map((v) => v || 0));
+            const goal = flat(mix(face, face.mouthGap), [scores.turn, scores.nod - (known?.seen[0][2] ?? UPRIGHT), scores.tilt].map((v) => v || 0));
             const step = 1 - Math.exp(-Math.max(0, time - last) / GLIDE_MS);
             now = now.map((v, i) => v + (goal[i] - v) * step);
         }
@@ -54,14 +64,14 @@ const channels = Panel.channels();
 let shown;
 
 function refresh() {
-    const scores = window.__mythFaceScores;
+    const scores = readings();
     if (scores === shown) return;
     shown = scores;
     box.classList.toggle('away', !scores);
     if (!scores) return;
     box.hidden = false;
     const next = document.createElement('template');
-    next.innerHTML = panel.show(Float32Array.from(channels, (c) => scores[c] ?? NaN));
+    next.innerHTML = panel.show(Float32Array.from(channels, (c) => share(scores, c, known) ?? NaN));
     // Only the fields change; the button stays, so a click is never lost.
     for (const field of next.content.querySelectorAll('[data-field-pos]')) {
         const old = box.querySelector(`[data-field-pos="${field.dataset.fieldPos}"]`);
@@ -79,10 +89,76 @@ async function stayAwake() {
 document.addEventListener('visibilitychange', stayAwake);
 stayAwake();
 
+/// Learning a face: the page asks, the person does, a step at a time. Nothing
+/// counts while no face is in view.
+const lesson = document.getElementById('learn');
+const [line, bar] = [lesson.querySelector('p'), lesson.querySelector('progress')];
+const [start, stop] = lesson.querySelectorAll('button');
+let course = 0;
+
+function say(text, first, second) {
+    line.textContent = text;
+    for (const [button, label] of [[start, first], [stop, second]]) {
+        button.hidden = !label;
+        button.textContent = label ?? '';
+    }
+    bar.hidden = Boolean(first);
+    lesson.hidden = false;
+}
+
+async function teach() {
+    const mine = ++course;
+    const steps = [];
+    for (const [i, { say: what, ms }] of STEPS.entries()) {
+        say(`${i + 1} of ${STEPS.length}: ${what}`, null, 'Stop');
+        const heard = [];
+        let [spent, last, before] = [0, window.__mythFaceScores, performance.now()];
+        while (spent < READY_MS + ms) {
+            const now = await new Promise(requestAnimationFrame);
+            if (mine !== course) return;
+            const scores = window.__mythFaceScores;
+            if (scores) spent += Math.min(now - before, 200); // a hidden page does not count
+            before = now;
+            bar.value = Math.max(0, spent - READY_MS) / ms;
+            if (scores && scores !== last && spent > READY_MS) heard.push(scores);
+            last = scores;
+        }
+        steps.push(heard);
+    }
+    const next = learn(steps);
+    if (!next) return say('I saw too little of your calm face. Try again?', 'Again', 'Close');
+    known = next;
+    raw = undefined;
+    remember(known);
+    const missed = Panel.captions().filter((_, i) => known.unread.includes(channels[i]));
+    say(missed.length ? `Learned. I could not read: ${missed.join(', ')}. More light may help.` : 'Learned. This is your face now.', 'Again', 'Close');
+}
+
+function rest() {
+    course++;
+    lesson.hidden = true;
+}
+start.addEventListener('click', teach);
+stop.addEventListener('click', rest);
+
+/// The second button of the panel; the first changes the page's address.
+const LEARN = 1;
 box.addEventListener('click', (e) => {
     const button = e.target.closest('[data-action-ordinal]');
-    const next = button && panel.act(Number(button.dataset.actionOrdinal), location.search);
+    if (!button) return;
+    const ordinal = Number(button.dataset.actionOrdinal);
+    const next = panel.act(ordinal, location.search);
     if (next) location.search = next;
+    else if (ordinal === LEARN) teach();
 });
-// A tap on the panel is not the "I look into the camera" tap.
-box.addEventListener('pointerdown', (e) => e.stopPropagation());
+// A tap on these is not the "I look into the camera" tap.
+for (const place of [box, lesson]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+// The first time, offer it as soon as there is a face.
+if (!known) {
+    const offer = setInterval(() => {
+        if (!window.__mythFaceScores) return;
+        clearInterval(offer);
+        if (!course) say('Every face is different. Shall I learn yours? It takes 40 seconds and stays in this browser.', 'Learn my face', 'Not now');
+    }, 500);
+}

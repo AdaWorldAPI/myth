@@ -14,6 +14,10 @@ Everything runs in the visitor's browser; the server hands out files.
   numbers and where the eyes look, never a picture) go to that address, and the
   face shows what comes back instead of a copy. Without both the page only
   mirrors.
+- `web/own.js` learns the person's face in 40 seconds: how it reads at rest
+  from every angle, and how far each expression goes. From then on the readings
+  and the face go by that person's own range. It stays in the browser. Test:
+  `node --test deploy/face/web/own.test.mjs`.
 - `src/lib.rs` is the readings panel: an [a2ui](https://github.com/AdaWorldAPI/a2ui-rs)
   surface over the class `face` (`0x0A05`), one byte per field, a click as an
   ordinal. The server and the page render it with the same code.

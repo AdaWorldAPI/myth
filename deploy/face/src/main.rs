@@ -50,7 +50,8 @@ mod server {
     const PAGE: &str = include_str!("../web/index.html");
 
     /// Without these the page cannot work.
-    const NEEDED: [&str; 12] = [
+    const NEEDED: [&str; 13] = [
+        "own.js",
         "page.js",
         "partner.js",
         "picture.js",
