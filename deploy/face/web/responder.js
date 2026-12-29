@@ -9,9 +9,12 @@
 // zeros, for the mode: 1 mirror, 2 respond, 3 interact, sent only if it is not the first.
 // Back: 52 scores, the width of the pupils, the feeling taken to be behind the person's
 // face (0 for none known), how many such sayings are stored (NaN if none ever are), the
-// number of an open question (0 for none): what was behind the face just now, and how
-// far mode 2 is on the way to mode 3 (0 to 1), all f32; and once, as a text, the names of
-// the feelings, a number, a tab and a name on each line.
+// number of an open question (0 for none): what was behind the face just now, whether
+// words are taken (1), and how far mode 2 is on the way to mode 3 (0 to 1), all f32; and
+// once, as a text, the names of the feelings, a number, a tab and a name on each line.
+//
+// To a responder that takes words, what the person says goes as a text. The answer comes
+// as one too, as a JSON string, so it begins with a quotation mark.
 //
 // Sayings are stored between two visits only if the person wants it. Then this
 // page makes up a code, keeps it in this browser and sends it along as another
@@ -48,7 +51,8 @@ export function code() {
 
 /// `says` is told what happens to the readings, `news` whenever something else is to
 /// be shown: names came, or everything was deleted (`true`) or was not (`false`).
-export function meet(address, says, news = () => {}) {
+/// `answered` gets the answers in words.
+export function meet(address, says, news = () => {}, answered = () => {}) {
     // The key counts, not what it is called: links from before stay valid.
     const given = [...new URLSearchParams(location.hash.slice(1)).values()].filter(Boolean);
     if (!address || !given.length) return null;
@@ -63,7 +67,7 @@ export function meet(address, says, news = () => {}) {
     let names = [];
     let sent;
     let feelings = new Map();
-    let [behind, remembered, asks, deleting, wait, times] = [0, NaN, 0, false, AGAIN_MS, 0];
+    let [behind, remembered, asks, words, deleting, wait, times] = [0, NaN, 0, false, false, AGAIN_MS, 0];
     let mine = null;
     let [way, progress] = [1, NaN];
     try {
@@ -81,21 +85,22 @@ export function meet(address, says, news = () => {}) {
                 try { places().forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
                 return news(true);
             }
+            if (data[0] === '"') return answered(JSON.parse(data));
             if (typeof data === 'string') {
                 feelings = named(data);
                 return news();
             }
             const face = new Float32Array(data);
             if (face.length <= CHANNELS) return;
-            [behind, remembered, asks] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0];
-            progress = face[CHANNELS + 4] ?? NaN;
+            [behind, remembered, asks, words] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0, face[CHANNELS + 4] === 1];
+            progress = face[CHANNELS + 5] ?? NaN;
             if (!names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
         };
         // Gone: the page mirrors until they are back.
         socket.onclose = () => {
             if (deleting) news(false);
-            [answer, sent, behind, remembered, asks, deleting, progress] = [null, undefined, 0, NaN, 0, false, NaN];
+            [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
             setTimeout(open, wait);
         };
     };
@@ -128,6 +133,13 @@ export function meet(address, says, news = () => {}) {
         explains(feeling, question) {
             if (ready()) socket.send(new Uint8Array([feeling & 255, (feeling >> 8) & 255, question]));
             return ready();
+        },
+        /// Whether they take words. To somebody who does not, none may be sent.
+        listens: () => words && ready(),
+        /// The person said this; whether it went out.
+        tells(text) {
+            if (words && ready()) socket.send(text);
+            return words && ready();
         },
         /// The connection there is, by number, 0 while there is none. What was said on
         /// another one may not have arrived.

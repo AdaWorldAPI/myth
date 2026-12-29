@@ -29,8 +29,9 @@ function page(stored = {}, name = 'responder', key = KEY) {
     const news = [];
     const waits = [];
     globalThis.setTimeout = (f, ms) => { waits.push(ms); f(); };
-    const responder = meet('wss://service.example/face', () => {}, (gone) => news.push(gone));
-    return { responder, lines, news, waits, stored };
+    const answers = [];
+    const responder = meet('wss://service.example/face', () => {}, (gone) => news.push(gone), (text) => answers.push(text));
+    return { responder, lines, news, waits, stored, answers };
 }
 const names = Array.from({ length: 52 }, (_, i) => (i === 25 ? 'jawOpen' : 'c' + i));
 const seen = Object.fromEntries(names.map((n) => [n, 0.5]));
@@ -70,6 +71,18 @@ test('a question has a number and the answer says which one it is to', () => {
     assert.equal(responder.asks(), 0);
 });
 
+test('words go only to a responder that takes them, and an answer is no name', () => {
+    const { responder, lines: [line], news, answers } = page();
+    line.onmessage(face(0.4, 0, NaN, 0));
+    assert.deepEqual([responder.listens(), responder.tells('hello'), line.sent.length], [false, false, 0]);
+    line.onmessage(face(0.4, 0, NaN, 0, 1));
+    assert.deepEqual([responder.listens(), responder.tells('hello'), line.sent], [true, true, ['hello']]);
+    line.onmessage({ data: JSON.stringify('1\tHi, "you"') });
+    assert.deepEqual([answers, news.length, responder.feelings().size], [['1\tHi, "you"'], 0, 0]);
+    line.close();
+    assert.deepEqual([responder.listens(), responder.tells('hello')], [false, false]);
+});
+
 test('another connection has another number, and none has none', () => {
     const { responder, lines } = page();
     assert.equal(responder.line(), 1);
@@ -97,10 +110,10 @@ test('the mode is sent when it changes and on every new connection', () => {
     responder.use(2);
     responder.use(7);
     assert.deepEqual([responder.way(), lines[0].sent.map((m) => [...m])], [2, [[2, 0, 0, 0]]]);
-    lines[0].onmessage(face(0.4, 0, NaN, 0));
-    assert.equal(responder.progress(), NaN);
-    lines[0].onmessage(face(0.4, 0, NaN, 0, 0.5));
-    assert.equal(responder.progress(), 0.5);
+    lines[0].onmessage(face(0.4, 0, NaN, 0, 1));
+    assert.deepEqual([responder.progress(), responder.listens()], [NaN, true]);
+    lines[0].onmessage(face(0.4, 0, NaN, 0, 0, 1));
+    assert.deepEqual([responder.progress(), responder.listens()], [1, false], 'progress is not words');
     lines[0].close();
     lines[1].onopen();
     assert.deepEqual([[...lines[1].sent[0]], responder.progress()], [[2, 0, 0, 0], NaN]);

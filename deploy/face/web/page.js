@@ -5,6 +5,7 @@ import startMirror from './pkg/face_landmarker_witness.js';
 import startPanel, { Panel } from './panel/face_page.js';
 import { meet } from './responder.js';
 import { PATIENCE_MS, picture, traits } from './picture.js';
+import { ears, present } from './ears.js';
 import { learn, onPhotos, own, READY_MS, recall, remember, share, STEPS } from './own.js';
 
 const box = document.getElementById('readings');
@@ -12,6 +13,7 @@ const status = document.getElementById('witness-status');
 const canvas = document.getElementById('picture');
 const lesson = document.getElementById('learn');
 const feeling = document.getElementById('feeling');
+const talk = document.getElementById('talk');
 // On a phone the readings would lie over the person's own face: a tap opens them.
 box.firstElementChild.open = matchMedia('(min-width: 60rem) and (min-height: 32rem)').matches;
 
@@ -22,7 +24,8 @@ startMirror().catch((e) => { status.textContent = 'The mirror did not load: ' + 
 
 /// The service that computes the drawn face, if there is one.
 let heard = () => {}; // until there is something to show it in
-const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone));
+let answered = () => {};
+const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text));
 
 /// How long the picture takes to go most of the way to a new reading: short
 /// enough not to be seen as delay, long enough to hide the steps between.
@@ -64,8 +67,8 @@ function move(draw) {
         const ms = Math.min(Math.max(0, time - last), 200);
         last = time;
         met ||= Boolean(scores);
-        // Who reads a question here or answers one looks away from the face, but not from the page.
-        const busy = !lesson.hidden || (!feeling.hidden && feeling.firstElementChild.open);
+        // Who talks, reads a question here or answers one looks away from the face, but not from the page.
+        const busy = !lesson.hidden || talk.classList.contains('on') || (!feeling.hidden && feeling.firstElementChild.open);
         alone = !met || (scores && (busy || scores.gaze !== AWAY)) ? 0 : alone + ms;
         canvas.dataset.shows = draw(now, ms, alone < PATIENCE_MS);
         requestAnimationFrame(frame);
@@ -276,8 +279,45 @@ show.addEventListener('click', tell);
 field.addEventListener('focus', () => { field.value = ''; });
 memory.addEventListener('click', rememberMe);
 
+/// Talking: what the person says is written down here, in the page, and only the text
+/// goes to the responder.
+const [mouth, words] = [talk.querySelector('button'), talk.querySelector('p')];
+const DOES = { off: '', loading: 'One moment, I am getting my ears…', listening: 'I am listening.', speaking: 'I hear you…', writing: 'I hear you…' };
+if (responder && await present()) {
+    let [on, does, last] = [false, '', []];
+    const show = () => {
+        const text = [...last, does].filter(Boolean).join('\n');
+        if (words.textContent !== text) words.textContent = text;
+    };
+    const hearing = ears((how) => {
+        does = DOES[how] ?? how;
+        if (!(how in DOES) || how === 'off') on = false;
+        mouth.textContent = on ? 'Stop' : 'Talk';
+        talk.classList.toggle('on', on);
+        show();
+    }, (text) => {
+        last = [`You: ${text}`];
+        if (!responder.tells(text)) last.push('The connection is gone, so I did not get it.');
+        show();
+    });
+    answered = (text) => {
+        last = [...last.slice(-1), text];
+        show();
+    };
+    mouth.addEventListener('click', () => {
+        on = !on;
+        if (on) hearing.start();
+        else hearing.stop();
+    });
+    // Nobody listens in a page that is not looked at.
+    document.addEventListener('visibilitychange', () => { if (on && document.visibilityState !== 'visible') hearing.stop(); });
+    setInterval(() => {
+        talk.hidden = !responder.listens() && !on;
+    }, 200);
+}
+
 // A tap on these is not the "I look into the camera" tap.
-for (const place of [box, lesson, feeling]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
+for (const place of [box, lesson, feeling, talk]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
 
 // The first time, offer it as soon as there is a face.
 if (!known) {
