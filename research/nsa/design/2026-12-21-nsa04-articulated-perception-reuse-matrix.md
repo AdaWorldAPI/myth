@@ -8,7 +8,7 @@ Source pins:
 - TF_FLAME fork `AdaWorldAPI/TF_FLAME @ d4dab552` (math sources mirrored in
   `harvest/tf_flame/`; TF 1.15.2, float64 reference).
 - lance-graph `47b58c6d` (full clone at `/mnt/agents/lg-full`).
-- ndarray fork: Ada pinned `0a24b1f4`; local checkout is at `8d8e8aa`
+- ndarray fork: pinned at `0a24b1f4`; local checkout is at `8d8e8aa`
   (newer, includes the div-guard merge). Census verified against the local
   tree; pin difference noted, not blocking for signature-level census.
 

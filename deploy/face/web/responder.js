@@ -1,31 +1,28 @@
-// Somebody who answers a face with a face of their own. The readings go to one
+// A service that computes the drawn face instead of a copy. The readings go to one
 // address, a frame a message; what comes back is shown instead of a copy.
 //
 // Little-endian. There: 52 scores as f32 in the landmarker's order and one byte
 // for where the eyes look (0 not known, 1 at the place looked at during the tap,
 // 3 away); nothing for nobody in view; two bytes, an i16, for the feeling the person
 // says is behind their face from now on, 0 for none; three, an i16 and a number, for
-// the feeling behind the face that question was about. Back: 52 scores, the width of
-// the pupils, the feeling they take to be behind the person's face (0 for none known),
-// how many such sayings they remember (NaN if they keep nothing) and the number of the
-// question they ask (0 for none): what was behind the face just now, and whether they
-// take words (1), all f32; and once, as a text, the names of the feelings, a number, a
-// tab and a name on each line.
+// the feeling behind the face that question was about; four, a number from 1 and three
+// zeros, for the mode: 1 mirror, 2 respond, 3 interact, sent only if it is not the first.
+// Back: 52 scores, the width of the pupils, the feeling taken to be behind the person's
+// face (0 for none known), how many such sayings are stored (NaN if none ever are), the
+// number of an open question (0 for none): what was behind the face just now, whether
+// words are taken (1), and how far mode 2 is on the way to mode 3 (0 to 1), all f32; and
+// once, as a text, the names of the feelings, a number, a tab and a name on each line.
 //
-// To somebody who takes words, what the person says goes as a text. What they answer
-// comes as one too, as a JSON string, so it begins with a quotation mark.
+// To a responder that takes words, what the person says goes as a text. The answer comes
+// as one too, as a JSON string, so it begins with a quotation mark.
 //
-// They remember a person between two visits only if the person wants it. Then this
+// Sayings are stored between two visits only if the person wants it. Then this
 // page makes up a code, keeps it in this browser and sends it along as another
-// subprotocol. One byte asks them to delete everything; an empty text says it is done.
+// subprotocol. One byte asks to delete everything; an empty text says it is done.
 //
 // The key is in the fragment of the page's address, which no browser sends to a
 // server, and goes out only as a subprotocol to that one address.
 const CHANNELS = 52;
-
-/// How far the mouth is open at a score of `jawOpen`, as read on the pictures:
-/// 0.07 on the one with parted lips, 0.87 on the one with the jaw dropped.
-const gap = (jaw) => (jaw < 0.07 ? jaw * 1.6 : 0.112 + (jaw - 0.07) * 0.56);
 
 const AGAIN_MS = 3000;
 
@@ -33,7 +30,16 @@ const AGAIN_MS = 3000;
 /// connection with an exception.
 const KEY = /^[A-Za-z0-9_-]{24,}$/;
 
-const PLACE = 'face-page.partner.1';
+const PLACE = 'face-page.responder.1';
+/// What a code of `code()` looks like.
+const CODE = /^[A-Za-z0-9_-]{32}$/;
+const WAY = 'face-page.way.1';
+
+/// The modes, by number.
+const WAYS = [1, 2, 3];
+
+/// Every place in this browser that holds a code, whatever it was called when it was stored.
+const places = () => Object.keys(localStorage).filter((k) => /^face-page\.\w+\.1$/.test(k) && CODE.test(localStorage.getItem(k)));
 
 /// The names as they are sent, by name.
 export const named = (text) => new Map(text.split('\n').filter(Boolean).map((l) => l.split('\t')).map(([n, name]) => [name, Number(n)]));
@@ -45,11 +51,13 @@ export function code() {
 
 /// `says` is told what happens to the readings, `news` whenever something else is to
 /// be shown: names came, or everything was deleted (`true`) or was not (`false`).
-/// `answered` gets what they say.
+/// `answered` gets the answers in words.
 export function meet(address, says, news = () => {}, answered = () => {}) {
-    const key = new URLSearchParams(location.hash.slice(1)).get('partner');
-    if (!address || !key) return null;
-    if (!KEY.test(key)) {
+    // The key counts, not what it is called: links from before stay valid.
+    const given = [...new URLSearchParams(location.hash.slice(1)).values()].filter(Boolean);
+    if (!address || !given.length) return null;
+    const key = given.find((v) => KEY.test(v));
+    if (!key) {
         says('The camera picture stays in your browser. The key in the address is not one, so the page only mirrors.');
         return null;
     }
@@ -61,15 +69,20 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
     let feelings = new Map();
     let [behind, remembered, asks, words, deleting, wait, times] = [0, NaN, 0, false, false, AGAIN_MS, 0];
     let mine = null;
-    try { mine = localStorage.getItem(PLACE); } catch { /* no storage, nobody to remember */ }
+    let [way, progress] = [1, NaN];
+    try {
+        mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
+        way = WAYS.find((w) => w === Number(localStorage.getItem(WAY))) ?? 1;
+    } catch { /* no storage, nobody to remember */ }
     const open = () => {
         [wait, times] = [AGAIN_MS, times + 1];
         socket = new WebSocket(address, ['face', key, ...(mine ? [mine] : [])]);
         socket.binaryType = 'arraybuffer';
+        socket.onopen = () => { if (way !== 1) tellWay(); };
         socket.onmessage = ({ data }) => {
             if (data === '') {
                 [deleting, mine] = [false, null];
-                try { localStorage.removeItem(PLACE); } catch { /* it was never there */ }
+                try { places().forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
                 return news(true);
             }
             if (data[0] === '"') return answered(JSON.parse(data));
@@ -80,17 +93,18 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
             const face = new Float32Array(data);
             if (face.length <= CHANNELS) return;
             [behind, remembered, asks, words] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0, face[CHANNELS + 4] === 1];
+            progress = face[CHANNELS + 5] ?? NaN;
             if (!names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
-            answer.mouthGap = gap(answer.jawOpen);
         };
         // Gone: the page mirrors until they are back.
         socket.onclose = () => {
             if (deleting) news(false);
-            [answer, sent, behind, remembered, asks, words, deleting] = [null, undefined, 0, NaN, 0, false, false];
+            [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
             setTimeout(open, wait);
         };
     };
+    const tellWay = () => socket.send(new Uint8Array([way, 0, 0, 0]));
     open();
     const ready = () => socket.readyState === WebSocket.OPEN;
     return {
@@ -102,6 +116,17 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
         behind: () => behind,
         /// How many sayings they remember, NaN if they keep nothing.
         remembered: () => remembered,
+        /// The mode: 1 mirror, 2 respond, 3 interact.
+        way: () => way,
+        /// How far mode 2 is on the way to mode 3, 0 to 1; NaN if it is not sent.
+        progress: () => progress,
+        /// Use this mode from now on, and at the next visit.
+        use(next) {
+            if (!WAYS.includes(next) || next === way) return;
+            way = next;
+            try { localStorage.setItem(WAY, way); } catch { /* until the page is closed */ }
+            if (ready()) tellWay();
+        },
         /// The number of the question they ask, 0 for none.
         asks: () => asks,
         /// This feeling was behind the face that question was about; whether it went out.

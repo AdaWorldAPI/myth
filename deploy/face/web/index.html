@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="./theme/themes.css">
     <link rel="stylesheet" href="./page.css">
 </head>
-<body data-partner="{partner}">
+<body data-responder="{responder}">
     <canvas id="myth-canvas"></canvas>
     <div id="mirror"><canvas id="picture" role="img" aria-label="A face doing what yours does"></canvas></div>
     <div id="witness-setup">
@@ -20,6 +20,11 @@
             <p class="note" id="privacy">The camera picture stays in your browser. Nothing is uploaded or stored.</p>
         </div>
     </div>
+    <fieldset id="ways" class="card" hidden><legend>Mode</legend>
+        <label title="Does what your face does"><input type="radio" name="way" value="1">Mirror</label>
+        <label title="Responds with another expression"><input type="radio" name="way" value="2">Respond</label>
+        <label title="Responds, and also moves by itself"><input type="radio" name="way" value="3">Interact</label>
+        <meter min="0" max="1" aria-label="Progress to Interact" hidden></meter></fieldset>
     <p id="meet" class="card" hidden>Look at this face and tap it once. Then it knows when you look at it.</p>
     <section id="learn" class="card" aria-live="polite" hidden>
         <p></p>

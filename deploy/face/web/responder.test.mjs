@@ -1,0 +1,144 @@
+// node --test
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { code, meet, named } from './responder.js';
+
+const KEY = 'abcdefghijklmnopqrstuvwx';
+const PLACE = 'face-page.responder.1';
+
+/// A page with a responder whose every connection is kept in `lines`.
+function page(stored = {}, name = 'responder', key = KEY) {
+    const lines = [];
+    globalThis.location = { hash: `#${name}=` + key };
+    // As in a browser: the names of what is stored are the keys of the object.
+    globalThis.localStorage = new Proxy(stored, {
+        get: (all, name) => ({
+            getItem: (k) => all[k] ?? null,
+            setItem: (k, v) => { all[k] = String(v); },
+            removeItem: (k) => { delete all[k]; },
+        })[name],
+    });
+    globalThis.WebSocket = class {
+        static OPEN = 1;
+        readyState = 1;
+        sent = [];
+        constructor(url, protocols) { this.protocols = protocols; lines.push(this); }
+        send(m) { this.sent.push(m); }
+        close() { this.readyState = 3; this.onclose(); }
+    };
+    const news = [];
+    const waits = [];
+    globalThis.setTimeout = (f, ms) => { waits.push(ms); f(); };
+    const answers = [];
+    const responder = meet('wss://service.example/face', () => {}, (gone) => news.push(gone), (text) => answers.push(text));
+    return { responder, lines, news, waits, stored, answers };
+}
+const names = Array.from({ length: 52 }, (_, i) => (i === 25 ? 'jawOpen' : 'c' + i));
+const seen = Object.fromEntries(names.map((n) => [n, 0.5]));
+const face = (...more) => ({ data: Float32Array.from([...Array(52).fill(0.25), ...more]).buffer });
+
+test('an answer is shown, with or without what came to it later', () => {
+    const { responder, lines: [line] } = page();
+    responder.sees(seen);
+    line.onmessage(face(0.4));
+    assert.equal(responder.answers().c3, 0.25);
+    assert.deepEqual([responder.behind(), responder.remembered()], [0, NaN]);
+    line.onmessage(face(0.4, -145, 7));
+    assert.deepEqual([responder.behind(), responder.remembered()], [-145, 7]);
+});
+
+test('names come as a text and a feeling goes out as two bytes', () => {
+    const { responder, lines: [line], news } = page();
+    line.onmessage({ data: '1\tJoy (a, b)\n145\tPlay\n' });
+    assert.deepEqual([...responder.feelings()], [['Joy (a, b)', 1], ['Play', 145]]);
+    assert.equal(news.length, 1);
+    responder.says(145);
+    assert.deepEqual([...new Uint8Array(line.sent[0].buffer)], [145, 0]);
+    assert.equal(named('').size, 0);
+});
+
+test('a question has a number and the answer says which one it is to', () => {
+    const { responder, lines: [line] } = page();
+    line.onmessage(face(0.4, 0, NaN));
+    assert.equal(responder.asks(), 0);
+    line.onmessage(face(0.4, 0, NaN, 2));
+    assert.equal(responder.asks(), 2);
+    assert.equal(responder.explains(-145, 2), true);
+    assert.deepEqual([...line.sent[0]], [111, 255, 2]);
+    line.readyState = 3;
+    assert.equal(responder.explains(145, 2), false);
+    line.close();
+    assert.equal(responder.asks(), 0);
+});
+
+test('words go only to a responder that takes them, and an answer is no name', () => {
+    const { responder, lines: [line], news, answers } = page();
+    line.onmessage(face(0.4, 0, NaN, 0));
+    assert.deepEqual([responder.listens(), responder.tells('hello'), line.sent.length], [false, false, 0]);
+    line.onmessage(face(0.4, 0, NaN, 0, 1));
+    assert.deepEqual([responder.listens(), responder.tells('hello'), line.sent], [true, true, ['hello']]);
+    line.onmessage({ data: JSON.stringify('1\tHi, "you"') });
+    assert.deepEqual([answers, news.length, responder.feelings().size], [['1\tHi, "you"'], 0, 0]);
+    line.close();
+    assert.deepEqual([responder.listens(), responder.tells('hello')], [false, false]);
+});
+
+test('another connection has another number, and none has none', () => {
+    const { responder, lines } = page();
+    assert.equal(responder.line(), 1);
+    lines[0].close();
+    assert.equal(responder.line(), 2);
+    lines[1].readyState = 3;
+    assert.equal(responder.line(), 0);
+});
+
+test('nobody is known who did not ask for it', () => {
+    const { responder, lines, stored, waits } = page();
+    assert.deepEqual([lines[0].protocols, responder.known()], [['face', KEY], false]);
+    responder.keep();
+    assert.match(stored[PLACE], /^[A-Za-z0-9_-]{32}$/);
+    assert.deepEqual([lines[1].protocols, responder.known(), waits], [['face', KEY, stored[PLACE]], true, [0]]);
+    assert.notEqual(code(), code());
+    assert.deepEqual(page(stored).lines[0].protocols[2], stored[PLACE]);
+});
+
+test('the mode is sent when it changes and on every new connection', () => {
+    const { responder, lines, stored } = page();
+    lines[0].onopen();
+    assert.deepEqual([responder.way(), lines[0].sent], [1, []], 'a mirror needs no word');
+    responder.use(2);
+    responder.use(2);
+    responder.use(7);
+    assert.deepEqual([responder.way(), lines[0].sent.map((m) => [...m])], [2, [[2, 0, 0, 0]]]);
+    lines[0].onmessage(face(0.4, 0, NaN, 0, 1));
+    assert.deepEqual([responder.progress(), responder.listens()], [NaN, true]);
+    lines[0].onmessage(face(0.4, 0, NaN, 0, 0, 1));
+    assert.deepEqual([responder.progress(), responder.listens()], [1, false], 'progress is not words');
+    lines[0].close();
+    lines[1].onopen();
+    assert.deepEqual([[...lines[1].sent[0]], responder.progress()], [[2, 0, 0, 0], NaN]);
+    assert.equal(page(stored).responder.way(), 2);
+    assert.equal(page({ 'face-page.way.1': 'x' }).responder.way(), 1);
+});
+
+test('links and codes from before the names changed stay valid', () => {
+    const before = 'x'.repeat(32);
+    const { responder, lines: [line], stored } = page({ 'face-page.earlier.1': before, 'face-page.way.1': '2' }, 'earlier');
+    assert.deepEqual([line.protocols, responder.known()], [['face', KEY, before], true]);
+    line.onmessage({ data: '' });
+    assert.deepEqual([responder.known(), stored], [false, { 'face-page.way.1': '2' }], 'only the code goes');
+    assert.equal(page({}, 'responder', 'short').responder, null);
+});
+
+test('deleted is what they say is deleted, and nothing else', () => {
+    const { responder, lines: [line], news, stored, lines } = page({ [PLACE]: 'x'.repeat(32) });
+    responder.forget();
+    assert.deepEqual([line.sent[0].length, stored[PLACE].length], [1, 32]);
+    line.close(); // without a word
+    assert.deepEqual([news, responder.known()], [[false], true]);
+    responder.forget();
+    lines[1].onmessage({ data: '' });
+    lines[1].close();
+    assert.deepEqual([news, responder.known(), stored], [[false, true], false, {}]);
+    assert.deepEqual(lines[2].protocols, ['face', KEY]);
+});
