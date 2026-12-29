@@ -1,0 +1,202 @@
+//! Serves the face mirror: the page, the two wasm modules, the models and the
+//! pictures of the face that mirrors. It receives nothing but requests for files; camera pictures and
+//! readings stay in the visitor's browser.
+//!
+//! `PORT` is the port (8080 without it), `SERVE_DIR` the folder (`/srv`).
+
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::main]
+async fn main() {
+    let port = std::env::var("PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(8080);
+    let dir = std::env::var("SERVE_DIR").unwrap_or_else(|_| "/srv".into());
+    let missing = server::missing(dir.as_ref());
+    assert!(missing.is_empty(), "missing in {dir}: {missing:?}");
+    let address = std::net::SocketAddr::from(([0, 0, 0, 0], port));
+    let listener = tokio::net::TcpListener::bind(address)
+        .await
+        .unwrap_or_else(|e| panic!("bind {address}: {e}"));
+    eprintln!("face page on {address}, serving {dir}");
+    axum::serve(listener, server::app(dir.into()))
+        .await
+        .expect("server");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod server {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use axum::Router;
+    use axum::extract::{Path as UrlPath, RawQuery, State};
+    use axum::http::{HeaderName, HeaderValue, StatusCode, header};
+    use axum::response::{Html, IntoResponse, Redirect, Response};
+    use axum::routing::get;
+    use tower_http::services::ServeDir;
+    use tower_http::set_header::SetResponseHeaderLayer;
+
+    /// Where `/` leads: the bundled models, and the head that measures how the person turns.
+    const START: &str = "/?models=/models&view=head";
+    const THEME: &str = "dark";
+    const PAGE: &str = include_str!("../web/index.html");
+
+    /// Without these the page cannot work.
+    const NEEDED: [&str; 11] = [
+        "page.js",
+        "picture.js",
+        "worker.js",
+        "pkg/face_landmarker_witness_bg.wasm",
+        "panel/face_page_bg.wasm",
+        "avatar/ict-light.mfa",
+        "tiles.jpg",
+        "tiles.net",
+        "models/face_detector.tflite",
+        "models/face_landmarks_detector.tflite",
+        "models/face_blendshapes.tflite",
+    ];
+
+    /// The needed files that are not in `dir`.
+    pub fn missing(dir: &Path) -> Vec<&'static str> {
+        NEEDED
+            .into_iter()
+            .filter(|f| !dir.join(f).is_file())
+            .collect()
+    }
+
+    struct Site {
+        page: String,
+        dir: PathBuf,
+    }
+
+    pub fn app(dir: PathBuf) -> Router {
+        let empty = face_page::Surface::default()
+            .show(&[0.0; face_page::FIELDS.len()])
+            .expect("the page's own frame");
+        let page = PAGE.replace("{theme}", THEME).replace("{surface}", &empty);
+        // The camera is for this page alone, and nothing is fetched from or
+        // sent to another host.
+        let headers = [
+            (header::CACHE_CONTROL, "no-cache"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::REFERRER_POLICY, "no-referrer"),
+            (
+                HeaderName::from_static("permissions-policy"),
+                "camera=(self), microphone=(), geolocation=()",
+            ),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
+                 style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+                 object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            ),
+        ];
+        let files = ServeDir::new(&dir).precompressed_gzip();
+        let mut app = Router::new()
+            .route("/", get(index))
+            .route("/health", get(health))
+            .route("/theme/{*path}", get(theme))
+            .fallback_service(files)
+            .with_state(Arc::new(Site { page, dir }));
+        for (name, value) in headers {
+            app = app.layer(SetResponseHeaderLayer::overriding(
+                name,
+                HeaderValue::from_static(value),
+            ));
+        }
+        app
+    }
+
+    async fn index(State(site): State<Arc<Site>>, RawQuery(query): RawQuery) -> Response {
+        if query.is_none_or(|q| q.is_empty()) {
+            return Redirect::temporary(START).into_response();
+        }
+        Html(site.page.clone()).into_response()
+    }
+
+    /// Healthy means that every file the page needs is there.
+    async fn health(State(site): State<Arc<Site>>) -> Response {
+        match missing(&site.dir) {
+            m if m.is_empty() => "ok\n".into_response(),
+            m => (StatusCode::SERVICE_UNAVAILABLE, format!("missing: {m:?}\n")).into_response(),
+        }
+    }
+
+    async fn theme(UrlPath(path): UrlPath<String>) -> Response {
+        match a2ui_theme::asset(&path) {
+            Some(a) => ([(header::CONTENT_TYPE, a.media_type)], a.bytes).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use axum::body::Body;
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        fn folder(name: &str) -> PathBuf {
+            let dir = std::env::temp_dir().join(format!("face_page_{name}_{}", std::process::id()));
+            for f in NEEDED {
+                let f = dir.join(f);
+                std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+                std::fs::write(f, b"x").unwrap();
+            }
+            dir
+        }
+
+        async fn ask(app: &Router, uri: &str) -> Response {
+            let request = Request::get(uri).body(Body::empty()).unwrap();
+            app.clone().oneshot(request).await.unwrap()
+        }
+
+        async fn text(r: Response) -> String {
+            let b = axum::body::to_bytes(r.into_body(), usize::MAX).await;
+            String::from_utf8_lossy(&b.unwrap()).into_owned()
+        }
+
+        #[tokio::test]
+        async fn the_root_leads_to_the_head_and_the_page_carries_the_surface() {
+            let app = app(folder("root"));
+            let r = ask(&app, "/").await;
+            assert_eq!(r.status(), StatusCode::TEMPORARY_REDIRECT);
+            assert_eq!(r.headers()[header::LOCATION], START);
+            let page = text(ask(&app, START).await).await;
+            assert!(page.contains("data-theme=\"dark\"") && page.contains("Mouth open"));
+            assert!(!page.contains("{surface}") && !page.contains("{theme}"));
+        }
+
+        #[tokio::test]
+        async fn only_what_is_there_is_served_and_only_to_this_page() {
+            let app = app(folder("files"));
+            let r = ask(&app, "/pkg/face_landmarker_witness_bg.wasm").await;
+            assert_eq!(r.headers()[header::CONTENT_TYPE], "application/wasm");
+            let policy = r.headers()["permissions-policy"].to_str().unwrap();
+            assert!(policy.starts_with("camera=(self)"));
+            for (uri, status) in [
+                ("/theme/themes.css", StatusCode::OK),
+                ("/theme/../Cargo.toml", StatusCode::NOT_FOUND),
+                ("/%2e%2e/etc/passwd", StatusCode::NOT_FOUND),
+                ("/nothing", StatusCode::NOT_FOUND),
+            ] {
+                assert_eq!(ask(&app, uri).await.status(), status, "{uri}");
+            }
+        }
+
+        #[tokio::test]
+        async fn health_fails_when_a_model_is_gone() {
+            let dir = folder("health");
+            let app = app(dir.clone());
+            assert_eq!(ask(&app, "/health").await.status(), StatusCode::OK);
+            std::fs::remove_file(dir.join("models/face_blendshapes.tflite")).unwrap();
+            let r = ask(&app, "/health").await;
+            assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert!(text(r).await.contains("face_blendshapes"));
+        }
+    }
+}
