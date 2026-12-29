@@ -177,12 +177,19 @@ heard = (gone) => {
     feeling.hidden = !names.length;
 };
 
+/// The question they asked, and on which connection. It stays while the person is at it.
+let [question, asked] = [0, 0];
+
 function guess() {
     if (feeling.hidden) return;
+    const at = feeling.firstElementChild.open && (field.value || document.activeElement === field);
+    if (partner.asks()) [question, asked] = [partner.asks(), partner.line()];
+    else if (!at || partner.line() !== asked) question = 0;
     const n = partner.behind();
     const name = [...partner.feelings()].find(([, v]) => v === Math.abs(n))?.[0];
-    const text = name ? `I think: ${n < 0 ? 'the opposite of ' : ''}${name}` : 'What is behind your face?';
+    const text = question ? 'What was behind that face?' : name ? `I think: ${n < 0 ? 'the opposite of ' : ''}${name}` : 'What is behind your face?';
     if (head.textContent !== text) head.textContent = text;
+    show.textContent = question ? 'Answer' : 'Show it';
     memory.textContent = partner.known() ? 'Forget me' : 'Remember me';
     const count = partner.remembered();
     if (!partner.known()) note.textContent = 'I forget what you show me when you go.';
@@ -197,6 +204,13 @@ async function tell() {
     const name = field.value.trim();
     const number = partner.feelings().get(name);
     if (!number) return instead('Pick one of the feelings in the list first.', 'Close', null, rest);
+    if (question) {
+        const to = question;
+        [question, field.value] = [0, ''];
+        feeling.firstElementChild.open = false;
+        if (partner.line() === asked && partner.explains(number, to)) return instead(`Thank you. That was ${name}.`, 'Good', null, rest);
+        return instead('The connection is gone, so I did not get it.', 'Close', null, rest);
+    }
     const line = partner.line();
     const lost = () => instead('The connection is gone, so I did not get it. Please try again in a moment.', 'Again', 'Close', tell);
     if (!line) return lost();
