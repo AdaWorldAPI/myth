@@ -139,6 +139,17 @@ test('a moment of the game has a number, and going in is asked for again', () =>
     assert.deepEqual(lines[1].sent.map((m) => [...m]), [[1, 1, 0, 0, 0], [1, 0, 0, 0, 0]]);
 });
 
+test('what the figure is after is known only in a game, and an older responder does not say', () => {
+    const { responder, lines } = page();
+    const at = (...more) => { lines[0].onmessage(face(0.4, 0, NaN, 0, 0, 0, ...more)); return responder.plan(); };
+    assert.equal(at(3, 0, 0), null);
+    assert.deepEqual(at(3, 0, 0, 4, 0.75, 2, 40), { after: 4, sure: 0.75, seen: 2, learned: 40 });
+    assert.equal(at(1, 0, 0, 0, 0, 0, 0), null);
+    at(3, 0, 0, 0, 0.5, 0, 3);
+    lines[0].close();
+    assert.equal(responder.plan(), null);
+});
+
 test('links and codes from before the names changed stay valid', () => {
     const before = 'x'.repeat(32);
     const { responder, lines: [line], stored } = page({ 'face-page.earlier.1': before, 'face-page.way.1': '2' }, 'earlier');
