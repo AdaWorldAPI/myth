@@ -14,8 +14,10 @@
 // number of an open question (0 for none): what was behind the face just now, whether
 // words are taken (1), how far mode 2 is on the way to mode 3 (0 to 1), how it is with a
 // game (0 there is none, 1 not in it, 2 on the way, 3 in it), the number of a moment of the
-// game that has no feeling yet (0 for none) and what stood out in it, all f32; and
-// once, as a text, the names of the feelings, a number, a tab and a name on each line.
+// game that has no feeling yet (0 for none) and what stood out in it, what their figure in
+// the game is after (1 to 7, 0 for whatever the game does by itself), how sure that is (0.5
+// not at all, up to 1), whether the one in sight sees it (0 nobody is, 1 yes, 2 no) and how
+// much was learned of how the person plays, all f32; and once, as a text, the names of the feelings, a number, a tab and a name on each line.
 //
 // To a responder that takes words, what the person says goes as a text. The answer comes
 // as one too, as a JSON string, so it begins with a quotation mark.
@@ -74,7 +76,7 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
     let [behind, remembered, asks, words, deleting, wait, times] = [0, NaN, 0, false, false, AGAIN_MS, 0];
     let mine = null;
     let [way, progress] = [1, NaN];
-    let [game, moment, joined] = [0, null, false];
+    let [game, moment, joined, plan] = [0, null, false, null];
     try {
         mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
         way = WAYS.find((w) => w === Number(localStorage.getItem(WAY))) ?? 1;
@@ -104,6 +106,7 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
             progress = face[CHANNELS + 5] ?? NaN;
             game = face[CHANNELS + 6] || 0;
             moment = face[CHANNELS + 7] ? { number: face[CHANNELS + 7], what: face[CHANNELS + 8] } : null;
+            plan = face.length > CHANNELS + 12 && game === 3 ? { after: face[CHANNELS + 9], sure: face[CHANNELS + 10], seen: face[CHANNELS + 11], learned: face[CHANNELS + 12] } : null;
             if (!names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
         };
@@ -111,7 +114,7 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
         socket.onclose = () => {
             if (deleting) news(false);
             [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
-            [game, moment] = [0, null];
+            [game, moment, plan] = [0, null, null];
             setTimeout(open, wait);
         };
     };
@@ -155,6 +158,9 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
         },
         /// A moment of the game without a feeling yet, `{ number, what }`, or null.
         moment: () => moment,
+        /// What their figure is after, `{ after, sure, seen, learned }`, or null outside of a
+        /// game and where it is not sent.
+        plan: () => plan,
         /// This feeling went with the moment of that number; whether it went out.
         felt(feeling, number) {
             if (ready()) socket.send(new Uint8Array([2, feeling & 255, (feeling >> 8) & 255, number & 255, number >> 8]));

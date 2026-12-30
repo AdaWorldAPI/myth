@@ -320,6 +320,11 @@ h1 {
     margin: 0;
 }
 
+#game p {
+    max-width: 16rem;
+    white-space: pre-line;
+}
+
 #game[hidden], #game p:empty {
     display: none;
 }

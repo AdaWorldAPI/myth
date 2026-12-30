@@ -246,6 +246,17 @@ if (responder) {
     }, 200);
 }
 
+/// What the figure is after, by its number.
+const AFTER = [, 'Going for you', 'Getting out of here', 'Getting health', 'Getting armor', 'Getting a weapon', 'Getting ammo', 'Looking for you'];
+
+/// The same in words, with where it comes from.
+function planned({ after, sure, seen, learned }) {
+    const eyes = ['', ' You see me.', ' You do not see me.'][seen] ?? '';
+    const known = `I have seen ${learned} of your moves.`;
+    if (!AFTER[after]) return `I am in the game.${eyes}\nI am still watching how you play, and the game moves me. ${known}`;
+    return `${AFTER[after]}.${eyes}\nI do what you did, ${Math.round(sure * 100)} % sure. ${known}`;
+}
+
 /// The game, if the service has one.
 const game = document.getElementById('game');
 const [join, state] = [game.querySelector('button'), game.querySelector('p')];
@@ -261,7 +272,9 @@ if (responder) {
         join.textContent = wanted ? 'Stop playing' : 'Play';
         // Asked for and still not on the way: somebody else is in it.
         const taken = now === 1 && performance.now() - since > 2000;
-        const text = !wanted ? '' : now === 3 ? 'I am in the game.' : taken ? 'Somebody else is playing. Stop and try again later.' : 'Looking for the game…';
+        const text = !wanted ? '' : now === 3 ? (responder.plan() ? planned(responder.plan()) : 'I am in the game.') : taken ? 'Somebody else is playing. Stop and try again later.' : 'Looking for the game…';
+        // What changes every moment is not to be read out each time.
+        state.ariaLive = responder.plan() ? 'off' : 'polite';
         if (state.textContent !== text) state.textContent = text;
     }, 200);
 }
@@ -305,7 +318,7 @@ async function tell() {
 
 function rememberMe() {
     if (responder.known()) return instead('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); responder.forget(); });
-    instead(`Shall I remember you? ${responder.host} then keeps the faces you explain from now on: 52 numbers each, what you said, and the state of the service at that moment. No picture, no name. You can have it deleted here at any time.`, 'Remember me', 'Not now', () => { rest(); responder.keep(); });
+    instead(`Shall I remember you? ${responder.host} then keeps the faces you explain from now on: 52 numbers each, what you said, and the state of the service at that moment. If you play, also what you went for in which situation. No picture, no name. You can have it deleted here at any time.`, 'Remember me', 'Not now', () => { rest(); responder.keep(); });
 }
 show.addEventListener('click', tell);
 // The list offers only what fits the text that is there.
