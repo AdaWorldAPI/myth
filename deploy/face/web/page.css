@@ -373,8 +373,9 @@ h1 {
         font-size: 0.75rem;
     }
 
+    /* Below the words, as tall as a button for a finger. */
     #game {
-        inset: calc(55% + 0.5rem) calc(0.5rem + env(safe-area-inset-right)) auto auto;
+        inset: calc(55% + 4.25rem) calc(0.5rem + env(safe-area-inset-right)) auto auto;
         padding: 0.25rem 0.5rem;
         font-size: 0.75rem;
     }
