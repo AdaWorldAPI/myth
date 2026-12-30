@@ -51,7 +51,7 @@ function readings() {
 }
 
 function move(draw) {
-    let now = traits({}, 0, [0, 0, 0]);
+    let now = [...traits({}, 0, [0, 0, 0]), 0, 0, 0]; // and the lean itself
     let last = performance.now();
     let [met, alone] = [false, 0];
     const frame = (time) => {
@@ -59,7 +59,8 @@ function move(draw) {
         responder?.sees(scores);
         if (scores) {
             const face = onPhotos(responder?.answers() ?? scores, known);
-            const goal = traits(face, face.mouthGap, [scores.turn, scores.nod - (known?.seen[0][2] ?? UPRIGHT), scores.tilt].map((v) => v || 0));
+            const lean = [scores.turn, scores.nod - (known?.seen[0][2] ?? UPRIGHT), scores.tilt].map((v) => v || 0);
+            const goal = [...traits(face, face.mouthGap, lean), ...lean];
             const step = 1 - Math.exp(-Math.max(0, time - last) / GLIDE_MS);
             now = now.map((v, i) => v + (goal[i] - v) * step);
         }
@@ -70,7 +71,7 @@ function move(draw) {
         // Who talks, reads a question here or answers one looks away from the face, but not from the page.
         const busy = !lesson.hidden || talk.classList.contains('on') || (!feeling.hidden && feeling.firstElementChild.open);
         alone = !met || (scores && (busy || scores.gaze !== AWAY)) ? 0 : alone + ms;
-        canvas.dataset.shows = draw(now, ms, alone < PATIENCE_MS);
+        canvas.dataset.shows = draw(now.slice(0, -3), now.slice(-3), ms, alone < PATIENCE_MS);
         requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);

@@ -3,12 +3,14 @@
 The camera picture on one side, a face that does what yours does on the other.
 Everything runs in the visitor's browser; the server hands out files.
 
-- `web/picture.js` shows a face made of photographs, as they are: the one closest
-  to the reading is on the screen, and the next fades in over it. Where the head
-  is in another place the pictures change without a fade, or two faces would be
-  seen at once. Nothing is bent, painted or recoloured; a photograph is only cut
-  out of its sheet and scaled evenly. Test:
-  `node --test deploy/face/web/picture.test.mjs`.
+- `web/picture.js` shows a face made of photographs, as they are. Mouth, brows and
+  eyes each come from a photograph of their own, cut out with a soft edge, so an
+  eye closes over a smile. A movement was photographed in steps; neighbours fade
+  into each other by as much as the reading says, so it goes on without steps. The
+  picture as a whole follows the head a little and breathes (not if the visitor
+  asked for less motion). When the head leans further, a photograph of that takes
+  over at once, or two faces would be seen. Nothing is bent, painted or recoloured.
+  Test: `node --test deploy/face/web/picture.test.mjs`.
 - `web/photos/` holds the sheets, of a generated person who does not exist, and
   `list.json`: per photograph its square on the sheet (`x`, `y`, `size`), how the
   head leans from upright (turn, nod, tilt in degrees), how far the mouth is open
@@ -48,8 +50,7 @@ Everything runs in the visitor's browser; the server hands out files.
   `face_landmarker_witness` example), which also measures how the head turns.
 
 On a phone held upright the face is above the camera picture and the readings
-are folded away. The page keeps the screen on, draws the face only when it
-moves, and needs a browser with wasm SIMD (Safari 16.4 and later).
+are folded away. The page keeps the screen on and needs a browser with wasm SIMD (Safari 16.4 and later).
 
 Build and run: `docker build -f deploy/face/Dockerfile -t face .` in the
 repository root, then `docker run -p 8080:8080 face`. A camera needs `https`

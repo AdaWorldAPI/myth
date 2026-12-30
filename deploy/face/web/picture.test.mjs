@@ -2,17 +2,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { closest, onTheWay, REST, still, traits } from './picture.js';
+import { along, closest, fade, onTheWay, part, PARTS, REST, traits } from './picture.js';
 import { onPhotos } from './own.js';
 
 const list = JSON.parse(fs.readFileSync(new URL('./photos/list.json', import.meta.url)));
 const faces = list.filter((p) => !p.whole);
-const all = faces.map((p) => traits(p.reads, p.gap, p.lean));
-const shows = (reads, gap = 0, lean = [0, 0, 0]) => faces[closest(all, traits(reads, gap, lean))].name;
+const parts = Object.fromEntries(Object.entries(PARTS).map(([name, p]) => [name, part(p, list)]));
+/// Of which photograph there is most in this part of the face.
+const shows = (which, reads, gap = 0) => {
+    const p = parts[which];
+    const [a, b, t] = closest(p.all, p.of(traits(reads, gap, [0, 0, 0])), p.pairs);
+    return list[p.from[t < 0.5 ? a : b]].name;
+};
 
 test('the reading of a photograph shows that photograph', () => {
-    faces.forEach((p, i) => assert.equal(faces[closest(all, all[i])].name, p.name));
-    assert.equal(shows({}), 'calm');
+    for (const [name, p] of Object.entries(parts)) {
+        assert.ok(p.from.every((i) => i >= 0), name);
+        p.all.forEach((now, i) => {
+            const [a, b, t] = closest(p.all, now, p.pairs);
+            const shown = p.all[t < 0.5 ? a : b];
+            // Some are as good as the same: the faintest raised brows and a calm face.
+            assert.ok(Math.hypot(...shown.map((v, k) => v - now[k])) < 0.05, `${name}: ${list[p.from[i]].name}`);
+        });
+    }
+});
+
+test('each part of the face is on its own', () => {
+    const smile = list.find((p) => p.name === 'smile 4');
+    const reads = { ...smile.reads, eyeBlinkLeft: 0.8, eyeBlinkRight: 0.8, browInnerUp: 0.6 };
+    assert.equal(shows('mouth', reads, smile.gap), 'smile 4');
+    assert.match(shows('eyes', reads, smile.gap), /^eyes closed/);
+    assert.match(shows('brows', reads, smile.gap), /^brows \d$/);
+    assert.deepEqual(['mouth', 'brows', 'eyes'].map((p) => shows(p, {})), ['calm', 'calm', 'calm']);
+    assert.equal(shows('eyes', { eyeBlinkLeft: 0.6 }), 'wink');
 });
 
 test('every photograph is square, on its sheet, and the faces come first', () => {
@@ -26,42 +48,50 @@ test('every photograph is square, on its sheet, and the faces come first', () =>
     for (const name of ['upright', 'chin on hand', 'resting', 'leaning in']) assert.ok(list.some((p) => p.whole && p.name === name));
 });
 
-test('from each step to the next nothing else is seen in between', () => {
-    for (const name of ['smile', 'lids', 'brows', 'mouth']) {
-        const steps = faces.filter((p, i) => i === 0 || new RegExp(`^${name} \\d$`).test(p.name));
-        assert.ok(steps.length > 3);
-        for (const [i, b] of steps.slice(1).entries()) {
-            const a = steps[i];
-            const seen = Array.from({ length: 51 }, (_, k) => {
-                const part = (from, to) => (from ?? 0) + ((to ?? 0) - (from ?? 0)) * k / 50;
-                const reads = Object.fromEntries(Object.keys({ ...a.reads, ...b.reads }).map((n) => [n, part(a.reads[n], b.reads[n])]));
-                return shows(reads, part(a.gap, b.gap));
-            });
-            // Some are as good as the same: the faintest raised brows and a calm face.
-            const at = (n) => all[faces.findIndex((p) => p.name === n)];
-            const same = (n, m) => Math.hypot(...at(n).map((v, k) => v - at(m)[k])) < 0.1;
-            const others = [...new Set(seen)].filter((n) => n !== a.name && n !== b.name && !same(n, a.name) && !same(n, b.name));
-            assert.deepEqual([others, seen[0], seen.at(-1)], [[], a.name, b.name]);
+test('two that are almost as close do not flicker', () => {
+    const on = (now, was) => closest([[0], [1]], [now], [], was)[0];
+    assert.deepEqual([on(0.51, [0, 0, 0]), on(0.51), on(0.6, [0, 0, 0])], [0, 1, 1]);
+});
+
+test('a movement goes on without steps', () => {
+    for (const [name, p] of Object.entries(parts)) {
+        for (const series of PARTS[name].series) {
+            const steps = ['calm', ...series].map((n) => p.all[p.from.findIndex((i) => list[i].name === n)]);
+            let before, was;
+            for (let k = 0; k <= 500; k++) {
+                const at = k / 500 * (steps.length - 1);
+                const i = Math.min(steps.length - 2, Math.floor(at));
+                was = closest(p.all, steps[i].map((v, n) => v + (steps[i + 1][n] - v) * (at - i)), p.pairs, was);
+                const now = p.all[was[0]].map((v, n) => v + (p.all[was[1]][n] - v) * was[2]);
+                if (before) assert.ok(Math.hypot(...now.map((v, n) => v - before[n])) < 0.06, `${series[0]} ${at}`);
+                before = now;
+            }
         }
     }
 });
 
-test('half a wink and a smile that is over are seen as what they are', () => {
-    assert.ok(shows({ eyeBlinkLeft: 0.32 }).startsWith('wink'));
-    const smile = faces.findIndex((p) => p.name === 'smile 1');
-    assert.equal(faces[closest(all, traits({ eyeSquintLeft: 0.35, eyeSquintRight: 0.35 }, 0, [0, 0, 0]), smile)].name, 'calm');
+test('a fade is over soon, however often it is drawn, and always the whole of a picture', () => {
+    for (const ms of [4, 16, 50, 200]) {
+        let now = new Map([[0, 1]]);
+        for (let t = 0; t < 400; t += ms) {
+            now = fade(now, new Map([[1, 0.25], [2, 0.75]]), ms, 70);
+            assert.ok(Math.abs([...now.values()].reduce((a, b) => a + b) - 1) < 1e-9);
+        }
+        assert.ok(!now.has(0) && Math.abs(now.get(2) - 0.75) < 0.01, `${ms}`);
+    }
 });
 
-test('two that are almost as close do not flicker', () => {
-    assert.equal(closest([[0], [1]], [0.51], 0), 0);
-    assert.equal(closest([[0], [1]], [0.51], undefined), 1);
-    assert.equal(closest([[0], [1]], [0.6], 0), 1);
-});
-
-test('only where the head stays may one fade into the other', () => {
-    const p = (name) => list.find((q) => q.name === name);
-    assert.ok(still(p('calm'), p('smile 5')) && still(p('calm'), p('upright')));
-    assert.ok(!still(p('calm'), p('left 15')) && !still(p('upright'), p('chin on hand')) && !still(undefined, p('calm')));
+test('going along with the head leaves no edge free', () => {
+    for (const off of [[0, 0, 0], [9, 0, 0], [-9, 9, 9], [4, -7, -9], [99, 99, 99]]) {
+        const { x, y, turned, size } = along(off);
+        // The corners of the screen, seen from the picture.
+        for (const [a, b] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+            const [u, v] = [a - x, b - y];
+            assert.ok(Math.abs(u * Math.cos(turned) + v * Math.sin(turned)) <= size / 2 + 1e-9, `${off}`);
+            assert.ok(Math.abs(v * Math.cos(turned) - u * Math.sin(turned)) <= size / 2 + 1e-9, `${off}`);
+        }
+    }
+    assert.equal(along([0, 0, 0]).size, 1);
 });
 
 test('left alone the head goes down, and comes up when somebody is back', () => {
@@ -84,7 +114,7 @@ test('a jaw dropped by the responder opens the mouth as far for a learned person
     for (const [jaw, name] of [[0, 'calm'], [0.29, 'mouth 3'], [0.68, 'mouth 5'], [0.87, 'mouth 5']]) {
         for (const who of [null, known]) {
             const face = onPhotos({ jawOpen: jaw }, who);
-            assert.equal(shows(face, face.mouthGap), name, `${jaw}`);
+            assert.equal(shows('mouth', face, face.mouthGap), name, `${jaw}`);
         }
     }
 });
