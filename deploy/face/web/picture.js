@@ -41,6 +41,7 @@ export function traits(scores, mouthGap, lean) {
         0.7 * open * ramp(both('eyeLookUpLeft', 'eyeLookUpRight'), 0.25, 0.4),
         0.7 * open * ramp(both('eyeLookDownLeft', 'eyeLookDownRight'), 0.15, 0.3),
         clamp(turn / 14, -1.8, 1.8), clamp(nod / 10, -1.8, 1.8), clamp(tilt / 12, -1.3, 1.3),
+        0.9 * ramp(both('mouthRollLower', 'mouthRollUpper'), 0.15, 0.45),
     ];
 }
 
@@ -55,18 +56,24 @@ const steps = (name, n) => Array.from({ length: n }, (_, i) => `${name} ${i + 1}
 /// What of the face comes from a photograph of its own: which of the traits say which one,
 /// the movements in steps, each from the calm face on, and what else there is. `cut` is
 /// where it is in the photograph, from left to right and from top to bottom, and how wide
-/// its soft edge is there: beside it, above and below. The mouth brings the rest along.
+/// its soft edge is there: beside it, above and below. What is around them never changes, so
+/// the shoulders keep still while the mouth speaks.
 /// `ms` is how long most of the way to another photograph takes; lids are quick.
 export const PARTS = {
-    mouth: { by: [0, 1, 2, 10, 11], series: [steps('smile', 5), steps('mouth', 5)], more: ['laugh', 'smirk', 'ee', 'oh', 'oo'], ms: 70 },
+    mouth: {
+        by: [0, 1, 2, 10, 11, 19], series: [steps('smile', 5), steps('mouth', 5)], more: ['laugh', 'smirk', 'ee', 'oh', 'oo', 'bitten'], ms: 60,
+        cut: [0.2, 0.8, 0.5, 0.87], edge: [0.1, 0.06, 0.05],
+    },
     brows: { by: [7, 8, 9], series: [steps('brows', 5)], more: ['brows down', 'one brow'], ms: 70, cut: [0.27, 0.76, 0.24, 0.455], edge: [0.06, 0.08, 0.03] },
     eyes: {
         by: [3, 4, 5, 6, 12, 13, 14, 15], series: [[...steps('lids', 3), 'eyes closed']], ms: 25,
-        more: ['eyes closed firmly', 'wink', 'look left', 'look right', 'look up', 'look down', 'down right', 'smile 5', 'laugh'],
+        more: ['eyes closed firmly', 'wink', 'look left', 'look right', 'look up', 'look down', 'down right', 'smile 5', 'laugh', 'warm lowered'],
         cut: [0.3, 0.73, 0.425, 0.535], edge: [0.05, 0.02, 0.04],
     },
 };
 const LEAN = [16, 17, 18];
+/// The same with flushed cheeks, where there is a photograph of it.
+const WARM = { calm: 'warm calm', 'smile 3': 'warm smile', 'smile 4': 'warm smile', 'smile 5': 'warm smile', laugh: 'warm laugh' };
 /// The strongest brows a closing eye goes with. Those higher up bring the lashes of the open eye along.
 const HIGHEST = 0.6;
 
@@ -110,10 +117,11 @@ export function fade(now, wanted, ms, long) {
 
 /// How the picture as a whole goes along with a head that is `off` degrees (turn, nod, tilt)
 /// from the one in the photograph: to the side and down in shares of its size, turned in
-/// radians, and as much larger as it must be to leave no edge free. Chosen, not measured.
-export function along(off) {
+/// radians by `much` of the tilt, and as much larger as it must be to leave no edge free.
+/// Chosen, not measured.
+export function along(off, much = 0.5) {
     const [x, y] = [clamp(off[0], -9, 9) * 0.003, clamp(off[1], -9, 9) * -0.003];
-    const turned = clamp(off[2], -9, 9) * 0.5 * Math.PI / 180;
+    const turned = clamp(off[2], -9, 9) * much * Math.PI / 180;
     return { x, y, turned, size: (Math.cos(turned) + Math.abs(Math.sin(turned))) * (1 + 2 * Math.max(Math.abs(x), Math.abs(y))) };
 }
 
@@ -127,8 +135,12 @@ const DOWN = [2200, 4500, 1]; // milliseconds for each part
 const UP = [1100, 700];
 
 /// The way goes on from `at` for `ms`: down while nobody pays attention, up at once when
-/// somebody does.
-export function onTheWay(at, ms, attention) {
+/// somebody does. With `rests` the chin goes on the hand and stays there.
+export function onTheWay(at, ms, attention, rests = false) {
+    if (attention && rests && at <= 2) {
+        const first = Math.max(0, 1 - at) * DOWN[0];
+        return ms < first ? at + ms / DOWN[0] : 2;
+    }
     if (attention) {
         const from = Math.min(at, 2);
         const first = Math.max(0, from - 1) * UP[1];
@@ -176,6 +188,8 @@ export async function picture(canvas) {
     const heads = list.flatMap((p, i) => (i === calm || (!p.whole && Math.hypot(...p.lean) > 2) ? [i] : []));
     const leans = heads.map((i) => { const all = traits(list[i].reads, list[i].gap, list[i].lean); return LEAN.map((k) => all[k]); });
     const parts = Object.values(PARTS).map((p) => ({ ...p, ...part(p, list), hole: p.cut && hole(p), was: undefined, shown: new Map() }));
+    const warm = new Map(Object.entries(WARM).map(([a, b]) => [a, b].map((n) => list.findIndex((p) => p.name === n))));
+    const base = { from: [calm], shown: new Map([[calm, 1]]) };
     const [face, piece] = [0, 1].map(() => new OffscreenCanvas(SIZE, SIZE).getContext('2d'));
     const g = canvas.getContext('2d', { alpha: false });
     const calmly = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -196,7 +210,7 @@ export async function picture(canvas) {
     };
 
     /// Puts the face for these traits on `face`. Gives what it is made of.
-    const make = (reading, ms) => {
+    const make = (reading, ms, { flush = 0, speaks = false }) => {
         const at = closest(leans, LEAN.map((k) => reading[k]), [], head && [head[0], head[0], 0]);
         const turned = head?.[0] !== at[0];
         head = at;
@@ -213,13 +227,23 @@ export async function picture(canvas) {
             // Less time half-way, where a brow could be seen twice.
             const wanted = new Map(a === b ? [[p.from[a], 1]] : [[p.from[a], 1 - smooth(t)], [p.from[b], smooth(t)]].filter(([, v]) => v > 0));
             // After a photograph of a turned head there is nothing to fade from.
-            p.shown = turned || !p.shown.size ? wanted : fade(p.shown, wanted, ms, p.ms);
+            if (p.by.includes(0)) {
+                for (const [i, v] of [...wanted]) {
+                    if (!flush || !warm.has(i)) continue;
+                    wanted.set(i, v * (1 - flush));
+                    wanted.set(warm.get(i), (wanted.get(warm.get(i)) ?? 0) + v * flush);
+                }
+            }
+            // Lips that speak have no time.
+            p.shown = turned || !p.shown.size ? wanted : fade(p.shown, wanted, ms, speaks && p.by.includes(0) ? 28 : p.ms);
         }
-        const what = parts.map((p) => [...p.shown].map(([i, v]) => `${i} ${v.toFixed(3)}`)).join('|');
+        const wanted = new Map([[calm, 1 - flush], [warm.get(calm), flush]].filter(([, v]) => v > 0));
+        base.shown = turned ? wanted : fade(base.shown, wanted, ms, 900);
+        const what = [base, ...parts].map((p) => [...p.shown].map(([i, v]) => `${i} ${v.toFixed(3)}`)).join('|');
         if (what !== made) {
             made = what;
+            mix(face, base.shown);
             for (const p of parts) {
-                if (!p.hole) { mix(face, p.shown); continue; }
                 mix(piece, p.shown);
                 piece.globalCompositeOperation = 'destination-in';
                 piece.drawImage(p.hole, 0, 0);
@@ -232,18 +256,22 @@ export async function picture(canvas) {
     };
 
     /// Draw what `traits` gives, `lean` being turn, nod and tilt in degrees, `ms` after the
-    /// last time. Gives the names of the photographs.
-    return (reading, lean, ms, attention) => {
-        way = onTheWay(way, ms, attention);
+    /// last time. `more` says how flushed the cheeks are (`flush`, 0 to 1), whether the mouth
+    /// speaks (`speaks`), whether the chin rests on the hand (`rests`), and whether the lean is
+    /// the face's own (`own`): then it stays small and no other photograph is needed for it.
+    /// Gives the names of the photographs.
+    return (reading, lean, ms, attention, more = {}) => {
+        way = onTheWay(way, ms, attention, more.rests);
+        if (more.own) reading = reading.map((v, i) => (LEAN.includes(i) ? 0 : v));
         breath = calmly ? 0 : (breath + ms / BREATH_MS) % 1;
-        const only = way >= 2 ? (attention ? back : resting) : way > 1 ? (attention ? back : chin) : upright;
+        const only = way > 1 && more.rests ? chin : way >= 2 ? (attention ? back : resting) : way > 1 ? (attention ? back : chin) : upright;
         let name = list[only].name;
-        if (way === 0 || gone < 0.99) name = way === 0 ? make(reading, ms) : name;
+        if (way === 0 || gone < 0.99) name = way === 0 ? make(reading, ms, more) : name;
         // Between the face and the upright photograph the head stays, so one may fade into the other.
         gone = way > 1 || (way > 0 && head && heads[head[0]] !== calm) ? 1 : gone + ((way > 0 ? 1 : 0) - gone) * (1 - Math.exp(-ms / FADE_MS));
         const size = Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2));
         const off = head ? lean.map((v, i) => v - list[heads[head[0]]].lean[i]) : lean;
-        const go = along(off.map((v) => v * (1 - gone)));
+        const go = along(off.map((v) => v * (1 - gone)), more.own ? 0.75 : 0.5);
         const large = go.size * (1 + BREATH * (1 - Math.cos(2 * Math.PI * breath)) / 2);
         const what = [size, way, made || name, gone.toFixed(3), (go.x * size).toFixed(1), (go.y * size).toFixed(1), (go.turned * size).toFixed(1), (large * size).toFixed(1)].join();
         if (what === drawn) return name;

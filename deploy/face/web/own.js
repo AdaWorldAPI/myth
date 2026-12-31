@@ -150,6 +150,16 @@ export function onPhotos(scores, known) {
     return next;
 }
 
+/// What the landmarker reads of a faint smile on the photographs is already high: 0.5 of the
+/// second of five. A face that says how far its muscles are drawn is brought onto that scale.
+export function drawn(scores) {
+    const next = { ...scores };
+    for (const [names, power] of [[['mouthSmileLeft', 'mouthSmileRight'], 0.62], [['browInnerUp', 'browOuterUpLeft', 'browOuterUpRight'], 0.75], [['browDownLeft', 'browDownRight'], 0.8]]) {
+        for (const n of names) if (next[n] > 0) next[n] = next[n] ** power;
+    }
+    return next;
+}
+
 /// How strong an expression is, `0..=1` of the person's own strongest.
 export const share = (scores, name, known) => (known?.rest[name] && FULL[name] ? scores[name] / FULL[name] : scores[name]);
 

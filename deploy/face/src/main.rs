@@ -50,7 +50,7 @@ mod server {
     const PAGE: &str = include_str!("../web/index.html");
 
     /// Without these the page cannot work.
-    const NEEDED: [&str; 27] = [
+    const NEEDED: [&str; 30] = [
         "ears.js",
         "ears-tap.js",
         "ears-worker.js",
@@ -58,6 +58,7 @@ mod server {
         "page.js",
         "responder.js",
         "picture.js",
+        "voice.js",
         "worker.js",
         "pkg/face_landmarker_witness_bg.wasm",
         "panel/face_page_bg.wasm",
@@ -70,11 +71,13 @@ mod server {
         "photos/expressions.webp",
         "photos/eyes.webp",
         "photos/lids.webp",
+        "photos/lips.webp",
         "photos/mouth.webp",
         "photos/nod.webp",
         "photos/smile.webp",
         "photos/speech.webp",
         "photos/turn.webp",
+        "photos/warm.webp",
         "models/face_detector.tflite",
         "models/face_landmarks_detector.tflite",
         "models/face_blendshapes.tflite",

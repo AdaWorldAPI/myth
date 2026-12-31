@@ -59,8 +59,9 @@ export class Cutter {
 export const present = () => fetch('./ears/config.json', { method: 'HEAD' }).then((r) => r.ok, () => false);
 
 /// `says` is told how it goes: 'loading', 'listening', 'speaking', 'writing', 'off'
-/// or a sentence about what went wrong. `heard` gets every text.
-export function ears(says, heard) {
+/// or a sentence about what went wrong. `heard` gets every text. While `deaf` says so nothing
+/// is heard: that is the page's own voice.
+export function ears(says, heard, deaf = () => false) {
     let [worker, stream, context] = [];
     let run = 0;
     const stop = () => {
@@ -112,6 +113,10 @@ export function ears(says, heard) {
             };
             tap.port.onmessage = ({ data }) => {
                 if (mine !== run) return;
+                if (deaf()) {
+                    cutter.forget();
+                    return state();
+                }
                 const said = cutter.hears(data);
                 if (said) {
                     writing++;
