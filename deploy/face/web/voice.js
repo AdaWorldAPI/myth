@@ -11,7 +11,8 @@ export const isSound = (data) => data instanceof ArrayBuffer && data.byteLength 
 export function sentence(data) {
     const long = new DataView(data).getUint32(4, true);
     const { rate, mouth } = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 8, long)));
-    return { rate, mouth, sound: Float32Array.from(new Int16Array(data, 8 + long), (v) => v / 32768) };
+    return { rate, mouth, // A copy, since the samples may begin at an odd byte.
+        sound: Float32Array.from(new Int16Array(data.slice(8 + long, data.byteLength - (data.byteLength - 8 - long) % 2)), (v) => v / 32768) };
 }
 
 /// What the mouth does `ms` after a sentence began: `[jaw, pursed, wide]`. Lips are on their

@@ -19,6 +19,17 @@ test('a sentence is taken apart, and a face is no sound', () => {
     assert.deepEqual(lips([], 5), [0, 0, 0]);
 });
 
+test('it plays whatever length the text before the samples has', () => {
+    for (const more of ['', ' ']) {
+        const head = new TextEncoder().encode('{"rate":24000,"mouth":[[0,0.25,0,0]]}' + more);
+        const data = new ArrayBuffer(8 + head.length + 4);
+        new DataView(data).setUint32(4, head.length, true);
+        new Uint8Array(data).set(head, 8);
+        new DataView(data).setInt16(8 + head.length, -16384, true);
+        assert.deepEqual([...sentence(data).sound], [-0.5, 0]);
+    }
+});
+
 test('a speaking mouth keeps its smile and what is above it', () => {
     const face = speaking({ browInnerUp: 0.7, mouthSmileLeft: 0.8, mouthSmileRight: 0.4, mouthPucker: 0.3 }, [0.5, 0, 0.1]);
     assert.deepEqual([face.browInnerUp, face.mouthPucker], [0.7, 0]);
