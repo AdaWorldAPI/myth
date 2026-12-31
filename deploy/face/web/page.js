@@ -4,7 +4,7 @@
 import startMirror from './pkg/face_landmarker_witness.js';
 import startPanel, { Panel } from './panel/face_page.js';
 import { meet } from './responder.js';
-import { PATIENCE_MS, picture, traits } from './picture.js';
+import { gapNow, glide, longEnough, PARTS, PATIENCE_MS, picture, traits } from './picture.js';
 import { ears, present } from './ears.js';
 import { speaking, voice } from './voice.js';
 import { drawn, learn, onPhotos, own, READY_MS, recall, remember, share, STEPS } from './own.js';
@@ -31,9 +31,8 @@ const responder = meet(document.body.dataset.responder, (line) => { document.get
 // A browser plays no sound before the first tap or key.
 if (responder) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
 
-/// How long the picture takes to go most of the way to a new reading: short
-/// enough not to be seen as delay, long enough to hide the steps between.
-const GLIDE_MS = 45;
+/// What of the traits is the mouth, and what the lids.
+const [LIPS, LIDS] = [PARTS.mouth.by, [3, 4, 5, 6]].map((all) => new Set(all));
 /// What the head reads as upright on the photographs themselves.
 const UPRIGHT = -6;
 /// What `gaze` says when the eyes look away from the face on the page.
@@ -58,6 +57,8 @@ function move(draw) {
     let now = [...traits({}, 0, [0, 0, 0]), 0, 0, 0]; // and the lean itself
     let last = performance.now();
     let [met, alone, own, mouth] = [false, 0, null, null];
+    const on = [...now]; // what is on its way, see `glide`
+    let [heardOf, at, gap] = [null, performance.now(), 33];
     const frame = (time) => {
         const scores = readings();
         responder?.sees(scores);
@@ -70,8 +71,11 @@ function move(draw) {
             if (mouth) face = speaking(face, mouth);
             const lean = own ? own.head : [scores.turn, scores.nod - (known?.seen[0][2] ?? UPRIGHT), scores.tilt].map((v) => v || 0);
             const goal = [...traits(face, face.mouthGap, lean), ...lean];
-            const step = 1 - Math.exp(-Math.max(0, time - last) / (mouth ? 18 : GLIDE_MS));
-            now = now.map((v, i) => v + (goal[i] - v) * step);
+            const from = own ? responder.answers() : scores;
+            if (from !== heardOf) [heardOf, at, gap] = [from, time, gapNow(gap, Math.min(time - at, 1000))];
+            const long = longEnough(gap);
+            // Lips that speak have no time, and lids have less than the rest.
+            glide(now, on, goal, Math.min(Math.max(0, time - last), 200), (i) => (mouth && LIPS.has(i) ? 12 : LIDS.has(i) ? 0.55 * long : long));
         }
         // A hidden page draws nothing, and that time does not count.
         const ms = Math.min(Math.max(0, time - last), 200);

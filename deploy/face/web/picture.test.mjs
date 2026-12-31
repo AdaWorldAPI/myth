@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { along, closest, fade, onTheWay, part, PARTS, REST, traits } from './picture.js';
+import { along, closest, fade, gapNow, glide, longEnough, onTheWay, part, PARTS, REST, shareOf, traits } from './picture.js';
 import { onPhotos } from './own.js';
 
 const list = JSON.parse(fs.readFileSync(new URL('./photos/list.json', import.meta.url)));
@@ -60,6 +60,46 @@ test('a laugh that fades does not pass by clenched teeth', () => {
     };
     assert.ok(!names(ee).includes('ee') && names(ee).at(-1) === 'calm');
     assert.equal(list[p.from[closest(p.all, p.all[ee], p.pairs)[0]]].name, 'ee', 'while speaking it is there');
+});
+
+test('a slow movement goes on evenly from photograph to photograph', () => {
+    // How fast the mix changes on the way through five photographs.
+    const speed = (twice) => {
+        const at = (x) => { const i = Math.min(4, Math.floor(x)); return i + shareOf(x - i, twice); };
+        const all = Array.from({ length: 240 }, (_, k) => at((k + 1) / 48) - at(k / 48));
+        return Math.max(...all) / Math.min(...all);
+    };
+    assert.ok(speed(false) < 1.01 && speed(true) < 2.6, `${speed(false)} ${speed(true)}`);
+});
+
+test('nobody sees when a face came, on a bad connection either', () => {
+    // A smile that takes a second and a half, as it comes over a telephone: seldom, unevenly, and late.
+    let seed = 7;
+    const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const smile = (t) => (t < 500 ? 0 : t > 2000 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * (t - 500) / 1500));
+    const jerks = (move) => {
+        let [comes, goal, before] = [0, [0], 0];
+        const [now, steps] = [[0], []];
+        let [gap, at] = [33, 0];
+        for (let t = 0; t < 2600; t += 16) {
+            if (t >= comes) { [goal, gap, at, comes] = [[smile(t)], gapNow(gap, t - at), t, t + 33 + chance() ** 2 * 260]; }
+            move(now, goal, gap);
+            steps.push(now[0] - before);
+            before = now[0];
+        }
+        // How much the speed changes from one picture to the next, against how fast it is at the most.
+        return Math.max(...steps.slice(1).map((v, i) => Math.abs(v - steps[i]))) / 0.0168;
+    };
+    const was = jerks((now, goal) => { now[0] += (goal[0] - now[0]) * (1 - Math.exp(-16 / 45)); });
+    const on = [0];
+    const is = jerks((now, goal, gap) => glide(now, on, goal, 16, () => longEnough(gap)));
+    console.log(`jerk of a smile over a bad connection: ${was.toFixed(2)} before, ${is.toFixed(2)} now`);
+    assert.ok(is < 0.3 * was);
+    // And it is there soon enough on a good one.
+    const [a, b] = [[0], [0]];
+    let ms = 0;
+    for (; a[0] < 0.5; ms += 16) glide(a, b, [1], 16, () => longEnough(33));
+    assert.ok(ms < 90, `${ms}`);
 });
 
 test('two that are almost as close do not flicker', () => {
