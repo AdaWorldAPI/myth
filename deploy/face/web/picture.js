@@ -91,15 +91,15 @@ export function part({ by, series, more }, list) {
 }
 
 /// What to show for `now`: `[a, b, t]`, so much of the photograph `b` over `a`. `was` is the
-/// one before. A photograph that is on no way is `[a, a, 0]`.
-export function closest(all, now, pairs = [], was) {
+/// one before. A photograph that is on no way is `[a, a, 0]`. The one numbered `not` is left out.
+export function closest(all, now, pairs = [], was, not = -1) {
     const on = ([a, b]) => {
         const way = all[b].map((v, i) => v - all[a][i]);
         const long = way.reduce((s, v) => s + v * v, 0);
         const t = long ? clamp(way.reduce((s, v, i) => s + v * (now[i] - all[a][i]), 0) / long, 0, 1) : 0;
         return { at: [a, b, t], far: Math.hypot(...way.map((v, i) => all[a][i] + v * t - now[i])) };
     };
-    const every = [...pairs.map(on), ...all.map((p, i) => ({ at: [i, i, 0], far: apart(p, now) }))];
+    const every = [...pairs.map(on), ...all.map((p, i) => ({ at: [i, i, 0], far: i === not ? Infinity : apart(p, now) }))];
     const best = every.reduce((x, y) => (y.far < x.far ? y : x));
     const same = was && every.find(({ at }) => at[0] === was[0] && at[1] === was[1]);
     return same && same.far - best.far < HOLD ? same.at : best.at;
@@ -189,7 +189,7 @@ export async function picture(canvas) {
     // One upright photograph stands for all of them.
     const heads = list.flatMap((p, i) => (i === calm || (!p.whole && Math.hypot(...p.lean) > 2) ? [i] : []));
     const leans = heads.map((i) => { const all = traits(list[i].reads, list[i].gap, list[i].lean); return LEAN.map((k) => all[k]); });
-    const parts = Object.values(PARTS).map((p) => ({ ...p, ...part(p, list), hole: p.cut && hole(p), was: undefined, shown: new Map() }));
+    const parts = Object.values(PARTS).map((p) => ({ ...p, ...part(p, list), spoken: part(p, list).from.indexOf(list.findIndex((q) => q.name === 'ee')), hole: p.cut && hole(p), was: undefined, shown: new Map() }));
     const warm = new Map(Object.entries(WARM).map(([a, b]) => [a, b].map((n) => list.findIndex((p) => p.name === n))));
     const cheeks = hole(CHEEKS);
     let flushed = 0;
@@ -225,7 +225,9 @@ export async function picture(canvas) {
         const now = [...reading];
         now[7] = Math.min(now[7], 1 - (1 - HIGHEST) * Math.min(1, 2 * Math.max(now[4], now[5])));
         for (const p of parts) {
-            p.was = closest(p.all, p.of(now), p.pairs, p.was);
+            // Teeth that are set together belong to a sound. Without one they are a grimace, and a laugh
+            // on its way out would pass by it.
+            p.was = closest(p.all, p.of(now), p.pairs, p.was, speaks ? -1 : p.spoken);
             const [a, b, t] = p.was;
             // Less time half-way, where a brow could be seen twice.
             const wanted = new Map(a === b ? [[p.from[a], 1]] : [[p.from[a], 1 - smooth(t)], [p.from[b], smooth(t)]].filter(([, v]) => v > 0));
