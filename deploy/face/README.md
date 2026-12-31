@@ -36,8 +36,10 @@ Everything runs in the visitor's browser; the server hands out files.
 - `web/voice.js` plays what the responder says, if it sends sound, and moves the
   lips with it. A browser plays sound only after the first tap. Test:
   `node --test deploy/face/web/voice.test.mjs`.
-- `web/ears.js` writes down what the person says, if the responder takes words and
-  the person taps "Talk". A small model for English speech
+- `web/ears.js` listens once the person taps "Talk". A responder with ears of its
+  own gets the sound as it comes, while Talk is on and the page itself is silent; the
+  page says so. It says what it understood. For a responder that only takes
+  words they are written down here: a small model for English speech
   ([Moonshine tiny](https://huggingface.co/UsefulSensors/moonshine-tiny), MIT,
   run by [transformers.js](https://github.com/huggingface/transformers.js),
   Apache-2.0) does it in the page: the sound never leaves the browser, only the

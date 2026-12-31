@@ -30,6 +30,11 @@
 // To a responder that takes words, what the person says goes as a text. The answer comes
 // as one too, as a JSON string, so it begins with a quotation mark.
 //
+// One that hears says so with 2 instead of 1 for words. Then the sound goes there while the
+// person has the microphone on: 11, three zeros and samples as i16, 16000 a second; 12 and three
+// zeros say that nothing follows for now. Back comes a JSON array: [1] somebody speaks, [2] it is being
+// written down, [0] it was nothing, or the text that was heard.
+//
 // Sayings are stored between two visits only if the person wants it. Then this
 // page makes up a code, keeps it in this browser and sends it along as another
 // subprotocol. One byte asks to delete everything; an empty text says it is done.
@@ -65,8 +70,9 @@ export function code() {
 
 /// `says` is told what happens to the readings, `news` whenever something else is to
 /// be shown: names came, or everything was deleted (`true`) or was not (`false`).
-/// `answered` gets the answers in words, `sounds` the messages with sound.
-export function meet(address, says, news = () => {}, answered = () => {}, sounds = null) {
+/// `answered` gets the answers in words, `sounds` the messages with sound, `heard` what a responder
+/// with ears says about what it hears.
+export function meet(address, says, news = () => {}, answered = () => {}, sounds = null, heard = () => {}) {
     // The key counts, not what it is called: links from before stay valid.
     const given = [...new URLSearchParams(location.hash.slice(1)).values()].filter(Boolean);
     if (!address || !given.length) return null;
@@ -75,7 +81,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         says('The camera picture stays in your browser. The key in the address is not one, so the page only mirrors.');
         return null;
     }
-    says(`The camera picture stays in your browser. How your face moves, 52 numbers a frame, goes to ${new URL(address).host}, because you opened the page with its key.`);
+    const goes = `The camera picture stays in your browser. How your face moves, 52 numbers a frame, goes to ${new URL(address).host}, because you opened the page with its key.`;
+    says(goes);
     let socket;
     let answer = null;
     let names = [];
@@ -85,7 +92,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     let mine = null;
     let progress = NaN;
     let [game, moment, joined, plan] = [0, null, false, null];
-    let [own, plays, talk, speaking] = [null, false, false, false];
+    let [own, plays, talk, speaking, hearing] = [null, false, false, false, false];
     try {
         mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
         talk = Boolean(mine) && localStorage.getItem(TALK) === '1';
@@ -106,6 +113,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
                 return news(true);
             }
             if (data[0] === '"') return answered(JSON.parse(data));
+            if (data[0] === '[') return heard(JSON.parse(data)[0]);
             if (typeof data === 'string') {
                 feelings = named(data);
                 return news();
@@ -113,7 +121,11 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             if (isSound(data)) return sounds?.(data);
             const face = new Float32Array(data);
             if (face.length <= CHANNELS) return;
-            [behind, remembered, asks, words] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0, face[CHANNELS + 4] === 1];
+            [behind, remembered, asks, words] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0, face[CHANNELS + 4] >= 1];
+            if ((face[CHANNELS + 4] === 2) !== hearing) {
+                hearing = !hearing;
+                says(hearing ? `${goes} While Talk is on, your voice goes there too; it is written down there, and the sound is not kept.` : goes);
+            }
             progress = face[CHANNELS + 5] ?? NaN;
             game = face[CHANNELS + 6] || 0;
             moment = face[CHANNELS + 7] ? { number: face[CHANNELS + 7], what: face[CHANNELS + 8] } : null;
@@ -181,6 +193,22 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             if (on === speaking || !ready()) return;
             speaking = on;
             tell(8, on);
+        },
+        /// Whether it hears by itself.
+        listensItself: () => hearing && ready(),
+        /// The next of what the microphone hears, 16000 a second; whether it went out.
+        sound(samples) {
+            // A line that does not get rid of it would hear everything later and later.
+            if (!hearing || !ready() || socket.bufferedAmount > 64000) return false;
+            const message = new DataView(new ArrayBuffer(4 + 2 * samples.length));
+            message.setUint8(0, 11);
+            samples.forEach((v, i) => message.setInt16(4 + 2 * i, Math.max(-1, Math.min(1, v)) * 32767, true));
+            socket.send(message);
+            return true;
+        },
+        /// Nothing follows for now.
+        quiet() {
+            if (hearing && ready()) tell(12, false);
         },
         /// Whether what is said may be stored too.
         talked: () => talk,
