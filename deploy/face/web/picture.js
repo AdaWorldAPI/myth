@@ -61,12 +61,12 @@ const steps = (name, n) => Array.from({ length: n }, (_, i) => `${name} ${i + 1}
 /// `ms` is how long most of the way to another photograph takes; lids are quick.
 export const PARTS = {
     mouth: {
-        by: [0, 1, 2, 10, 11, 19], series: [steps('smile', 5), steps('mouth', 5)], more: ['laugh', 'smirk', 'ee', 'oh', 'oo', 'bitten'], ms: 60,
+        by: [0, 1, 2, 10, 11, 19], series: [steps('smile', 5), steps('mouth', 5)], more: ['laugh', 'smirk', 'ee', 'oh', 'oo', 'bitten'], ms: 110,
         cut: [0.2, 0.8, 0.5, 0.87], edge: [0.1, 0.06, 0.05],
     },
-    brows: { by: [7, 8, 9], series: [steps('brows', 5)], more: ['brows down', 'one brow'], ms: 70, cut: [0.27, 0.76, 0.24, 0.455], edge: [0.06, 0.08, 0.03] },
+    brows: { by: [7, 8, 9], series: [steps('brows', 5)], more: ['brows down', 'one brow'], ms: 120, twice: true, cut: [0.27, 0.76, 0.24, 0.455], edge: [0.06, 0.08, 0.03] },
     eyes: {
-        by: [3, 4, 5, 6, 12, 13, 14, 15], series: [[...steps('lids', 3), 'eyes closed']], ms: 25,
+        by: [3, 4, 5, 6, 12, 13, 14, 15], series: [[...steps('lids', 3), 'eyes closed']], ms: 40,
         more: ['eyes closed firmly', 'wink', 'look left', 'look right', 'look up', 'look down', 'down right', 'smile 5', 'laugh', 'warm lowered'],
         cut: [0.3, 0.73, 0.425, 0.535], edge: [0.05, 0.02, 0.04],
     },
@@ -104,6 +104,33 @@ export function closest(all, now, pairs = [], was, not = -1) {
     const same = was && every.find(({ at }) => at[0] === was[0] && at[1] === was[1]);
     return same && same.far - best.far < HOLD ? same.at : best.at;
 }
+
+/// How much there is of the second photograph `t` of the way from the first. As much as the way: a mix that
+/// waits at each photograph and hurries between them makes a slow smile go in as many jerks as it has steps.
+/// A brow is drawn sharply and could be seen `twice` half-way, so it hurries a little.
+export const shareOf = (t, twice = false) => (twice ? (t + smooth(t)) / 2 : t);
+
+/// What is shown goes to `goal` in two steps, so it begins and ends gently: `now` and `on` are what is shown
+/// and what is on its way, both changed. `long` says how long each step takes, by place.
+export function glide(now, on, goal, ms, long) {
+    // In small steps, or a slow phone would get another movement than a quick one.
+    const parts = Math.max(1, Math.ceil(ms / 12));
+    for (let k = 0; k < parts; k++) {
+        for (let i = 0; i < goal.length; i++) {
+            const step = 1 - Math.exp(-ms / parts / long(i));
+            on[i] += (goal[i] - on[i]) * step;
+            now[i] += (on[i] - now[i]) * step;
+        }
+    }
+}
+
+/// How long each step of `glide` has to be, in ms, when a new face comes only every `gap` ms: long enough that
+/// nobody sees when one came.
+export const longEnough = (gap) => clamp(0.6 * gap, 38, 130);
+
+/// The gap to go by when one was just `gap` ms: up at once, down slowly, for a connection that was bad for a moment
+/// will be so again.
+export const gapNow = (before, gap) => (gap > before ? Math.min(gap, 400) : before + (gap - before) * 0.04);
 
 /// How much of each photograph is on the screen, `ms` after `now` was. `wanted` is what
 /// shall be there, most of it after `long`; both add up to 1.
@@ -229,8 +256,8 @@ export async function picture(canvas) {
             // on its way out would pass by it.
             p.was = closest(p.all, p.of(now), p.pairs, p.was, speaks ? -1 : p.spoken);
             const [a, b, t] = p.was;
-            // Less time half-way, where a brow could be seen twice.
-            const wanted = new Map(a === b ? [[p.from[a], 1]] : [[p.from[a], 1 - smooth(t)], [p.from[b], smooth(t)]].filter(([, v]) => v > 0));
+            const v = shareOf(t, p.twice);
+            const wanted = new Map(a === b ? [[p.from[a], 1]] : [[p.from[a], 1 - v], [p.from[b], v]].filter(([, v]) => v > 0));
             // After a photograph of a turned head there is nothing to fade from.
             if (p.by.includes(0)) {
                 for (const [i, v] of [...wanted]) {
