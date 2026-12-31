@@ -5,7 +5,8 @@
 // whatever number the landmarker has for it.
 
 /// What each step asks for. The first is the face at rest; the others are the
-/// strongest the person can do.
+/// strongest the person can do. The eyes come last, and a `bell` says when it is over: nobody
+/// reads with closed eyes.
 export const STEPS = [
     { say: 'Keep a calm face. Slowly move your head up, down, left and right.', ms: 8000 },
     { say: 'Smile as wide as you can, lips closed.', ms: 3500 },
@@ -14,6 +15,9 @@ export const STEPS = [
     { say: 'Raise your eyebrows as high as you can.', ms: 3500 },
     { say: 'Pull your eyebrows down and together.', ms: 3500 },
     { say: 'Purse your lips for a kiss.', ms: 3500 },
+    { say: 'Wink with your left eye and hold it.', ms: 2500 },
+    { say: 'Wink with your right eye and hold it.', ms: 2500 },
+    { say: 'Close both eyes until you hear a tone.', ms: 3000, bell: true },
 ];
 /// The time to read a step and to get there; not measured.
 export const READY_MS = 1500;
@@ -24,8 +28,10 @@ const FULL = {
     mouthGap: 0.56, jawOpen: 0.87, mouthPucker: 1,
     browInnerUp: 0.88, browOuterUpLeft: 0.95, browOuterUpRight: 0.95, browDownLeft: 0.36, browDownRight: 0.36,
 };
-/// Lids have no step, nobody reads with closed eyes: only their rest is learned.
 const LIDS = ['eyeBlinkLeft', 'eyeBlinkRight'];
+/// The steps that belong to them, in the order of `LIDS`, and the one for both.
+const WINKS = [7, 8];
+const BOTH = 9;
 /// Neither have these; their rest becomes that of the face on the page, which is
 /// the number here. Where the eyes look is among them: in the first step they stay
 /// on the screen while the head moves, so that is what looking at the page reads as.
@@ -82,7 +88,7 @@ export function learn(steps) {
         const v = calm.map((s) => s[axis]);
         return [quantile(v, 0.02), quantile(v, 0.98), quantile(v, 0.5)];
     });
-    const known = { seen, rest: {}, noise: {}, top: {}, unread: [] };
+    const known = { seen, rest: {}, noise: {}, top: {}, shut: {}, unread: [] };
     for (const name of [...Object.keys(FULL), ...LIDS, ...Object.keys(REST)]) {
         const read = calm.filter((s) => Number.isFinite(s[name]));
         if (read.length < 12) continue;
@@ -94,8 +100,16 @@ export function learn(steps) {
         const off = still.map((s, i) => s[name] - at(rest, x[i]));
         known.rest[name] = rest;
         known.noise[name] = Math.sqrt(mean(off.map((v) => v * v)));
+        if (LIDS.includes(name)) {
+            // How far this eye goes when it is closed. Not everybody can wink, so that only counts if it went as far.
+            const far = (s) => (s?.length >= 4 ? quantile(s.map((r) => (r[name] ?? 0) - at(rest, pose(r, seen))), 0.6) : 0);
+            const [both, wink] = [far(steps[BOTH]), far(steps[WINKS[LIDS.indexOf(name)]])];
+            const shut = wink > 0.7 * both && both > 0 ? (both + wink) / 2 : Math.max(both, wink);
+            if (shut >= Math.max(0.06, 2 * known.noise[name])) known.shut[name] = shut;
+        }
         if (!FULL[name]) continue;
-        const reach = steps.slice(1).filter((s) => s.length >= 5)
+        // A wink pulls at the mouth and the brows, too, and is no smile.
+        const reach = steps.slice(1, WINKS[0]).filter((s) => s.length >= 5)
             .map((s) => quantile(s.map((r) => (r[name] ?? 0) - at(rest, pose(r, seen))), 0.8));
         const top = Math.max(0, ...reach);
         if (top >= Math.max(LEAST * FULL[name], 4 * known.noise[name])) known.top[name] = top;
@@ -112,6 +126,12 @@ export function own(scores, known) {
     const next = { ...scores };
     for (const [name, rest] of Object.entries(known.rest)) {
         if (!Number.isFinite(scores[name])) continue;
+        if (known.shut?.[name]) {
+            // Nobody closes them as far each time.
+            const [over, all] = [scores[name] - at(rest, x) - known.noise[name], 0.85 * known.shut[name] - known.noise[name]];
+            next[name] = Math.min(1, Math.max(0, over / Math.max(0.03, all)));
+            continue;
+        }
         if (LIDS.includes(name)) {
             next[name] = Math.max(0, scores[name] - Math.max(0, at(rest, x) - OPEN_EYE));
             continue;
@@ -125,6 +145,33 @@ export function own(scores, known) {
         next[name] = Math.min(FULL[name], top ? over / (top - known.noise[name]) * FULL[name] : over);
     }
     return next;
+}
+
+/// How far each eye is closed, 0 to 1, whatever it reads as: heavy lids and a phone held low read as 0.12 to 0.35
+/// when they are open and 0.45 when they are closed, wide eyes as 0.05 and 0.85. What an eye reads as three
+/// quarters of the time is open, and the farthest it goes is closed. That goes on all the time, for somebody who gets
+/// tired has other lids than an hour ago; a learned face is only where it begins. Chosen: how fast it goes.
+export function lids() {
+    let [eyes, from] = [{}, undefined];
+    return (scores, ms, known) => {
+        if (!scores) return scores;
+        if (from !== known || !eyes[LIDS[0]]) {
+            eyes = Object.fromEntries(LIDS.map((name) => [name, known?.shut?.[name] ? { open: 0.15, shut: 0.95 } : { open: 0.3, shut: 0.45 }]));
+            from = known;
+        }
+        const next = { ...scores };
+        const dt = Math.min(Math.max(0, ms), 1000) / 1000;
+        for (const [name, eye] of Object.entries(eyes)) {
+            const read = scores[name];
+            if (!Number.isFinite(read)) continue;
+            const share = () => Math.min(1, Math.max(0, (read - eye.open) / (0.85 * (eye.shut - eye.open)))); // nobody closes them as far each time
+            const step = 0.1 * dt * (share() > 0.6 ? 0.25 : 1) * (read > eye.open ? 0.75 : -0.25);
+            eye.open = Math.min(0.6, Math.max(0, eye.open + step));
+            eye.shut = Math.max(0.4, eye.open + 0.11, read > eye.shut ? (eye.shut + read) / 2 : eye.shut - 0.0005 * dt);
+            next[name] = share();
+        }
+        return next;
+    };
 }
 
 /// What the landmarker reads on the photographs at full strength, where that is not what
