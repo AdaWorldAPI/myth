@@ -45,7 +45,7 @@ Everything runs in the visitor's browser; the server hands out files.
   about 40 MB and is loaded at the first tap.
   `ears.sh <site>` fetches it, pinned and checked; without it the page has no
   ears. Test: `node --test deploy/face/web/ears.test.mjs`.
-- `web/own.js` learns the person's face in 40 seconds: how it reads at rest
+- `web/own.js` learns the person's face in a minute: how it reads at rest
   from every angle, and how far each expression goes. From then on the readings
   and the face go by that person's own range. It stays in the browser. Test:
   `node --test deploy/face/web/own.test.mjs`.

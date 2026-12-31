@@ -7,7 +7,7 @@ import { meet } from './responder.js';
 import { gapNow, glide, longEnough, PARTS, PATIENCE_MS, picture, traits } from './picture.js';
 import { ears, present } from './ears.js';
 import { speaking, voice } from './voice.js';
-import { drawn, learn, onPhotos, own, READY_MS, recall, remember, share, STEPS } from './own.js';
+import { drawn, learn, lids, onPhotos, own, READY_MS, recall, remember, share, STEPS } from './own.js';
 
 const box = document.getElementById('readings');
 const status = document.getElementById('witness-status');
@@ -41,14 +41,16 @@ const AWAY = 3;
 /// What the page knows of this person's face, and the readings seen through it.
 let known = recall();
 let raw, seen;
+const eyes = lids();
 /// When the last readings came. A phone may need a second for one, and then the face
 /// on the page is that late, whoever answers.
 const came = [];
 function readings() {
     const scores = window.__mythFaceScores;
     if (scores !== raw) {
-        [raw, seen] = [scores, own(scores, known)];
-        if (came.push(performance.now()) > 11) came.shift();
+        const time = performance.now();
+        [raw, seen] = [scores, eyes(own(scores, known), time - (came.at(-1) ?? time), known)];
+        if (came.push(time) > 11) came.shift();
     }
     return seen;
 }
@@ -155,10 +157,28 @@ function instead(...what) {
     say(...what);
 }
 
+/// Two short tones, for somebody with closed eyes.
+function bell() {
+    try {
+        const sound = new AudioContext();
+        for (const [from, high] of [[0, 660], [0.16, 880]]) {
+            const [tone, loud] = [new OscillatorNode(sound, { frequency: high }), new GainNode(sound, { gain: 0 })];
+            const at = sound.currentTime + from;
+            loud.gain.setValueAtTime(0, at);
+            loud.gain.linearRampToValueAtTime(0.2, at + 0.02);
+            loud.gain.linearRampToValueAtTime(0, at + 0.14);
+            tone.connect(loud).connect(sound.destination);
+            tone.start(at);
+            tone.stop(at + 0.15);
+        }
+        setTimeout(() => sound.close(), 600);
+    } catch { /* then they open them when they like */ }
+}
+
 async function teach() {
     const mine = ++course;
     const steps = [];
-    for (const [i, { say: what, ms }] of STEPS.entries()) {
+    for (const [i, { say: what, ms, bell: rings }] of STEPS.entries()) {
         say(`${i + 1} of ${STEPS.length}: ${what}`, null, 'Stop');
         const heard = [];
         let [spent, last, before] = [0, window.__mythFaceScores, performance.now()];
@@ -173,6 +193,7 @@ async function teach() {
             last = scores;
         }
         steps.push(heard);
+        if (rings) bell();
     }
     const next = learn(steps);
     if (!next) return say('I saw too little of your calm face. Try again?', 'Again', 'Close');
@@ -301,6 +322,6 @@ if (!known) {
     const offer = setInterval(() => {
         if (!window.__mythFaceScores) return;
         clearInterval(offer);
-        if (!course) say('Every face is different. Shall I learn yours? It takes 40 seconds and stays in this browser.', 'Learn my face', 'Not now');
+        if (!course) say('Every face is different. Shall I learn yours? It takes a minute and stays in this browser.', 'Learn my face', 'Not now');
     }, 500);
 }
