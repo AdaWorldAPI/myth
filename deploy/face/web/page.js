@@ -229,7 +229,7 @@ heard = (gone) => {
     if (gone === true) instead('Everything about you is deleted.', 'Good', null, rest);
     if (gone === false) instead('It could not be deleted now. Please try again in a moment.', 'Close', null, rest);
 };
-const STORES = 'your typical expressions as numbers, what you did when the face did something, and the last things you both said, as text. If you play, also what you went for in which situation. No picture, no sound, no name.';
+const STORES = 'your typical expressions as numbers, what you did when the face did something, and the last 512 things you both said, as text, with which of them you smiled at. If you play, also what you went for in which situation. No picture, no sound, no name.';
 keep.addEventListener('click', () => {
     const yes = () => { rest(); responder.keep(); };
     if (!responder.known()) return instead(`Shall I remember you? ${responder.host} then stores ${STORES} You can have it deleted here at any time.`, 'Remember me', 'Not now', yes);
