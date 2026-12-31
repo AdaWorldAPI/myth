@@ -48,6 +48,20 @@ test('every photograph is square, on its sheet, and the faces come first', () =>
     for (const name of ['upright', 'chin on hand', 'resting', 'leaning in']) assert.ok(list.some((p) => p.whole && p.name === name));
 });
 
+test('a laugh that fades does not pass by clenched teeth', () => {
+    const p = parts.mouth;
+    const [laugh, ee] = ['laugh', 'ee'].map((n) => p.from.findIndex((i) => list[i].name === n));
+    const names = (not) => {
+        let was;
+        return Array.from({ length: 101 }, (_, k) => {
+            was = closest(p.all, p.all[laugh].map((v, i) => v + (p.all[0][i] - v) * k / 100), p.pairs, was, not);
+            return list[p.from[was[was[2] < 0.5 ? 0 : 1]]].name;
+        });
+    };
+    assert.ok(!names(ee).includes('ee') && names(ee).at(-1) === 'calm');
+    assert.equal(list[p.from[closest(p.all, p.all[ee], p.pairs)[0]]].name, 'ee', 'while speaking it is there');
+});
+
 test('two that are almost as close do not flicker', () => {
     const on = (now, was) => closest([[0], [1]], [now], [], was)[0];
     assert.deepEqual([on(0.51, [0, 0, 0]), on(0.51), on(0.6, [0, 0, 0])], [0, 1, 1]);
