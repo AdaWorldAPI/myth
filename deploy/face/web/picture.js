@@ -74,6 +74,8 @@ export const PARTS = {
 const LEAN = [16, 17, 18];
 /// The same with flushed cheeks, where there is a photograph of it.
 const WARM = { calm: 'warm calm', 'smile 3': 'warm smile', 'smile 4': 'warm smile', 'smile 5': 'warm smile', laugh: 'warm laugh' };
+/// Where they are on the face. Hair and shoulders are never as on another photograph.
+const CHEEKS = { cut: [0.24, 0.76, 0.33, 0.84], edge: [0.1, 0.12, 0.12] };
 /// The strongest brows a closing eye goes with. Those higher up bring the lashes of the open eye along.
 const HIGHEST = 0.6;
 
@@ -189,7 +191,8 @@ export async function picture(canvas) {
     const leans = heads.map((i) => { const all = traits(list[i].reads, list[i].gap, list[i].lean); return LEAN.map((k) => all[k]); });
     const parts = Object.values(PARTS).map((p) => ({ ...p, ...part(p, list), hole: p.cut && hole(p), was: undefined, shown: new Map() }));
     const warm = new Map(Object.entries(WARM).map(([a, b]) => [a, b].map((n) => list.findIndex((p) => p.name === n))));
-    const base = { from: [calm], shown: new Map([[calm, 1]]) };
+    const cheeks = hole(CHEEKS);
+    let flushed = 0;
     const [face, piece] = [0, 1].map(() => new OffscreenCanvas(SIZE, SIZE).getContext('2d'));
     const g = canvas.getContext('2d', { alpha: false });
     const calmly = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -237,19 +240,21 @@ export async function picture(canvas) {
             // Lips that speak have no time.
             p.shown = turned || !p.shown.size ? wanted : fade(p.shown, wanted, ms, speaks && p.by.includes(0) ? 28 : p.ms);
         }
-        const wanted = new Map([[calm, 1 - flush], [warm.get(calm), flush]].filter(([, v]) => v > 0));
-        base.shown = turned ? wanted : fade(base.shown, wanted, ms, 900);
-        const what = [base, ...parts].map((p) => [...p.shown].map(([i, v]) => `${i} ${v.toFixed(3)}`)).join('|');
+        flushed += (flush - flushed) * (1 - Math.exp(-ms / 900));
+        const what = flushed.toFixed(2) + parts.map((p) => [...p.shown].map(([i, v]) => `${i} ${v.toFixed(3)}`)).join('|');
         if (what !== made) {
             made = what;
-            mix(face, base.shown);
-            for (const p of parts) {
-                mix(piece, p.shown);
+            mix(face, new Map([[calm, 1]]));
+            const over = (shown, cut, much = 1) => {
+                mix(piece, shown);
                 piece.globalCompositeOperation = 'destination-in';
-                piece.drawImage(p.hole, 0, 0);
-                face.globalCompositeOperation = 'source-over';
+                piece.drawImage(cut, 0, 0);
+                face.globalAlpha = much;
                 face.drawImage(piece.canvas, 0, 0);
-            }
+                face.globalAlpha = 1;
+            };
+            if (flushed > 0.01) over(new Map([[warm.get(calm), 1]]), cheeks, flushed);
+            for (const p of parts) over(p.shown, p.hole);
         }
         const most = parts.map((p) => list[[...p.shown].reduce((x, y) => (y[1] > x[1] ? y : x))[0]].name);
         return [...new Set(most.filter((n) => n !== 'calm'))].join(', ') || 'calm';

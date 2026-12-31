@@ -6,14 +6,13 @@
 // for where the eyes look (0 not known, 1 at the place looked at during the tap,
 // 3 away); nothing for nobody in view; two bytes, an i16, for the feeling the person
 // says is behind their face from now on, 0 for none; three, an i16 and a number, for
-// the feeling behind the face that question was about; four, a number from 1 and three
-// zeros, for the mode: 1 mirror, 2 respond, 3 interact, sent only if it is not the first;
+// the feeling behind the face that question was about;
 // five for the game: 1, 1 or 0 for in or out, and three zeros; or 2, an i16 and a u16, for
 // the feeling that went with the moment of that number.
 // Back: 52 scores, the width of the pupils, the feeling taken to be behind the person's
 // face (0 for none known), how many such sayings are stored (NaN if none ever are), the
 // number of an open question (0 for none): what was behind the face just now, whether
-// words are taken (1), how far mode 2 is on the way to mode 3 (0 to 1), how it is with a
+// words are taken (1), how far the two know each other (0 to 1), how it is with a
 // game (0 there is none, 1 not in it, 2 on the way, 3 in it), the number of a moment of the
 // game that has no feeling yet (0 for none) and what stood out in it, what their figure in
 // the game is after (1 to 7, 0 for whatever the game does by itself), how sure that is (0.5
@@ -50,12 +49,8 @@ const KEY = /^[A-Za-z0-9_-]{24,}$/;
 const PLACE = 'face-page.responder.1';
 /// What a code of `code()` looks like.
 const CODE = /^[A-Za-z0-9_-]{32}$/;
-const WAY = 'face-page.way.1';
 /// Whether what is said may be stored: only for who agreed to that.
 const TALK = 'face-page.talk.1';
-
-/// The modes, by number.
-const WAYS = [1, 2, 3];
 
 /// Every place in this browser that holds a code, whatever it was called when it was stored.
 const places = () => Object.keys(localStorage).filter((k) => /^face-page\.\w+\.1$/.test(k) && CODE.test(localStorage.getItem(k)));
@@ -88,12 +83,11 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     let feelings = new Map();
     let [behind, remembered, asks, words, deleting, wait, times] = [0, NaN, 0, false, false, AGAIN_MS, 0];
     let mine = null;
-    let [way, progress] = [1, NaN];
+    let progress = NaN;
     let [game, moment, joined, plan] = [0, null, false, null];
     let [own, plays, talk, speaking] = [null, false, false, false];
     try {
         mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
-        way = WAYS.find((w) => w === Number(localStorage.getItem(WAY))) ?? 1;
         talk = Boolean(mine) && localStorage.getItem(TALK) === '1';
     } catch { /* no storage, nobody to remember */ }
     const open = () => {
@@ -101,7 +95,6 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         socket = new WebSocket(address, ['face', key, ...(mine ? [mine] : [])]);
         socket.binaryType = 'arraybuffer';
         socket.onopen = () => {
-            if (way !== 1) tellWay();
             if (joined) tellGame();
             if (plays) tell(9, true);
             if (talk) tell(10, true);
@@ -137,7 +130,6 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             setTimeout(open, wait);
         };
     };
-    const tellWay = () => socket.send(new Uint8Array([way, 0, 0, 0]));
     const tell = (what, on) => socket.send(new Uint8Array([what, on ? 1 : 0, 0, 0]));
     const tellGame = () => socket.send(new Uint8Array([1, joined ? 1 : 0, 0, 0, 0]));
     open();
@@ -151,17 +143,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         behind: () => behind,
         /// How many sayings they remember, NaN if they keep nothing.
         remembered: () => remembered,
-        /// The mode: 1 mirror, 2 respond, 3 interact.
-        way: () => way,
-        /// How far mode 2 is on the way to mode 3, 0 to 1; NaN if it is not sent.
+        /// How far the two know each other, 0 to 1; NaN if it is not sent.
         progress: () => progress,
-        /// Use this mode from now on, and at the next visit.
-        use(next) {
-            if (!WAYS.includes(next) || next === way) return;
-            way = next;
-            try { localStorage.setItem(WAY, way); } catch { /* until the page is closed */ }
-            if (ready()) tellWay();
-        },
         /// The number of the question they ask, 0 for none.
         asks: () => asks,
         /// This feeling was behind the face that question was about; whether it went out.

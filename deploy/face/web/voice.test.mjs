@@ -4,7 +4,7 @@ import test from 'node:test';
 import { isSound, lips, sentence, speaking } from './voice.js';
 
 test('a sentence is taken apart, and a face is no sound', () => {
-    const head = new TextEncoder().encode('{"rate":24000,"mouth":[[0,0,0,0],[80,0.5,0,0.1]]}  '.slice(0, 50));
+    const head = new TextEncoder().encode('{"rate":24000,"mouth":[[0,0,0,0],[180,0.5,0,0.1]]}  '.slice(0, 50));
     const data = new ArrayBuffer(8 + head.length + 4);
     const view = new DataView(data);
     view.setUint32(0, 0x56494f58, true);
@@ -15,12 +15,14 @@ test('a sentence is taken apart, and a face is no sound', () => {
     assert.ok(isSound(data) && !isSound(new Float32Array(70).buffer) && !isSound('1'));
     const s = sentence(data);
     assert.deepEqual([s.rate, [...s.sound]], [24000, [0.5, -1]]);
-    assert.deepEqual([lips(s.mouth, 0), lips(s.mouth, 40), lips(s.mouth, 9999)], [[0, 0, 0], [0.5, 0, 0.1], [0.5, 0, 0.1]]);
+    assert.deepEqual([lips(s.mouth, 0), lips(s.mouth, 100), lips(s.mouth, 9999)], [[0, 0, 0], [0.5, 0, 0.1], [0.5, 0, 0.1]]);
     assert.deepEqual(lips([], 5), [0, 0, 0]);
 });
 
 test('a speaking mouth keeps its smile and what is above it', () => {
     const face = speaking({ browInnerUp: 0.7, mouthSmileLeft: 0.8, mouthSmileRight: 0.4, mouthPucker: 0.3 }, [0.5, 0, 0.1]);
-    assert.deepEqual([face.browInnerUp, face.mouthSmileLeft.toFixed(2), face.mouthPucker], [0.7, '0.60', 0]);
+    assert.deepEqual([face.browInnerUp, face.mouthPucker], [0.7, 0]);
+    assert.ok(face.mouthSmileLeft > 0.1 && face.mouthSmileLeft < 0.3, 'less of it while the mouth is open');
+    assert.equal(speaking({ mouthSmileLeft: 0.8 }, [0, 0, 0]).mouthSmileLeft.toFixed(2), '0.60');
     assert.ok(face.mouthGap > 0.15);
 });

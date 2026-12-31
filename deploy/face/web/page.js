@@ -29,7 +29,7 @@ let answered = () => {};
 const says = voice(() => responder?.hears());
 const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => says.play(sound));
 // A browser plays no sound before the first tap or key.
-if (responder) for (const first of ['pointerdown', 'keydown']) addEventListener(first, () => says.wake());
+if (responder) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
 
 /// How long the picture takes to go most of the way to a new reading: short
 /// enough not to be seen as delay, long enough to hide the steps between.

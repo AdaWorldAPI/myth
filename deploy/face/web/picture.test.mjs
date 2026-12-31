@@ -126,3 +126,10 @@ test('the strongest of a learned person shows the strongest photograph', () => {
     const s = { mouthSmileLeft: 0.56, mouthGap: 0.1 };
     assert.deepEqual(onPhotos(s, null), s);
 });
+
+test('a chin on the hand stays there while somebody speaks and comes up after it', () => {
+    let at = 0;
+    for (let k = 0; k < 100; k++) at = onTheWay(at, 100, true, true);
+    assert.equal(at, 2);
+    assert.ok(onTheWay(at, 300, true) < 2 && onTheWay(at, 5000, true) === 0);
+});
