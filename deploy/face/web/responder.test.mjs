@@ -29,9 +29,9 @@ function page(stored = {}, name = 'responder', key = KEY) {
     const news = [];
     const waits = [];
     globalThis.setTimeout = (f, ms) => { waits.push(ms); f(); };
-    const answers = [];
-    const responder = meet('wss://service.example/face', () => {}, (gone) => news.push(gone), (text) => answers.push(text));
-    return { responder, lines, news, waits, stored, answers };
+    const [answers, lines2, told] = [[], [], []];
+    const responder = meet('wss://service.example/face', (line) => lines2.push(line), (gone) => news.push(gone), (text) => answers.push(text), null, (what) => told.push(what));
+    return { responder, lines, news, waits, stored, answers, says: lines2, told };
 }
 const names = Array.from({ length: 52 }, (_, i) => (i === 25 ? 'jawOpen' : 'c' + i));
 const seen = Object.fromEntries(names.map((n) => [n, 0.5]));
@@ -81,6 +81,25 @@ test('words go only to a responder that takes them, and an answer is no name', (
     assert.deepEqual([answers, news.length, responder.feelings().size], [['1\tHi, "you"'], 0, 0]);
     line.close();
     assert.deepEqual([responder.listens(), responder.tells('hello')], [false, false]);
+});
+
+test('sound goes only to a responder that hears, and the page says that it does', () => {
+    const { responder, lines: [line], says, told, news } = page();
+    line.onmessage(face(0.4, 0, NaN, 0, 1));
+    assert.deepEqual([responder.listensItself(), responder.sound(new Float32Array(4)), line.sent.length, says.length], [false, false, 0, 1]);
+    line.onmessage(face(0.4, 0, NaN, 0, 2));
+    line.onmessage(face(0.4, 0, NaN, 0, 2));
+    assert.ok(responder.listens() && responder.listensItself());
+    assert.ok(says.length === 2 && says[1].includes('your voice goes there'));
+    assert.ok(responder.sound(Float32Array.from([0, 0.5, -1, 2])));
+    assert.deepEqual([...new Uint8Array(line.sent[0].buffer)].slice(0, 6), [11, 0, 0, 0, 0, 0]);
+    assert.deepEqual([...new Int16Array(line.sent[0].buffer, 4)], [0, 16383, -32767, 32767]);
+    responder.quiet();
+    assert.deepEqual([...line.sent[1]], [12, 0, 0, 0]);
+    for (const data of ['[1]', '[2]', '["Hello, you."]']) line.onmessage({ data });
+    assert.deepEqual([told, news.length], [[1, 2, 'Hello, you.'], 0]);
+    line.bufferedAmount = 100000;
+    assert.ok(!responder.sound(new Float32Array(4)), 'what is not getting out would be heard later and later');
 });
 
 test('another connection has another number, and none has none', () => {

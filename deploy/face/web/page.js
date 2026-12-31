@@ -26,8 +26,9 @@ startMirror().catch((e) => { status.textContent = 'The mirror did not load: ' + 
 /// The service that computes the drawn face, if there is one.
 let heard = () => {}; // until there is something to show it in
 let answered = () => {};
+let understood = () => {};
 const says = voice(() => responder?.hears());
-const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => says.play(sound));
+const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => says.play(sound), (what) => understood(what));
 // A browser plays no sound before the first tap or key.
 if (responder) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
 
@@ -276,18 +277,19 @@ if (responder) {
     }, 200);
 }
 
-/// Talking: what the person says is written down here, in the page, and only the text
-/// goes to the responder.
+/// Talking: a responder with ears hears it by itself, see `ears.js`. For any other, what the person
+/// says is written down here, in the page, and only the text goes there.
 const [mouth, words] = [talk.querySelector('button'), talk.querySelector('p')];
-const DOES = { off: '', loading: 'One moment, I am getting my ears…', listening: 'I am listening.', speaking: 'I hear you…', writing: 'I hear you…' };
-if (responder && await present()) {
+const DOES = { off: '', loading: 'One moment, I am getting my ears…', listening: 'I am listening.', speaking: 'I hear you…', writing: 'I hear you…', lost: 'The connection is gone. I am looking for it…' };
+if (responder) {
+    const here = await present();
     let [on, does, last] = [false, '', []];
     const show = () => {
         const text = [...last, does].filter(Boolean).join('\n');
         if (words.textContent !== text) words.textContent = text;
     };
     const hearing = ears((how) => {
-        responder.speaks(how === 'speaking');
+        if (!responder.listensItself()) responder.speaks(how === 'speaking');
         does = DOES[how] ?? how;
         if (!(how in DOES) || how === 'off') on = false;
         mouth.textContent = on ? 'Stop' : 'Talk';
@@ -297,7 +299,13 @@ if (responder && await present()) {
         last = [`You: ${text}`];
         if (!responder.tells(text)) last.push('The connection is gone, so I did not get it.');
         show();
-    }, () => says.busy());
+    }, () => says.busy(), () => (responder.listensItself() ? responder : null));
+    understood = (what) => {
+        if (!on) return;
+        if (typeof what === 'string') last = [`You: ${what}`];
+        does = DOES[{ 1: 'speaking', 2: 'writing' }[what] ?? 'listening'];
+        show();
+    };
     answered = (text) => {
         last = [...last.slice(-1), text];
         show();
@@ -310,7 +318,7 @@ if (responder && await present()) {
     // Nobody listens in a page that is not looked at.
     document.addEventListener('visibilitychange', () => { if (on && document.visibilityState !== 'visible') hearing.stop(); });
     setInterval(() => {
-        talk.hidden = !responder.listens() && !on;
+        talk.hidden = !(responder.listensItself() || (here && responder.listens())) && !on;
     }, 200);
 }
 

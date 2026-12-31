@@ -52,6 +52,48 @@ test('somebody who does not stop is written down in pieces of 20 seconds', () =>
     assert.deepEqual(pieces, [620, 620]);
 });
 
+test('beside a voice the room is no voice, so a sentence ends', () => {
+    const cutter = new Cutter();
+    const restless = Array.from({ length: 12 }, () => [...sound(0.008, 8), ...sound(0.002, 6)]).flat();
+    [...room, ...sound(0.06, 30)].forEach((f) => cutter.hears(f));
+    assert.ok(restless.findIndex((f) => cutter.hears(f)) < 30);
+});
+
+test('a responder that hears gets the sound, and nothing while the page speaks', async () => {
+    const [taps, states, out] = [[], [], []];
+    Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } }, configurable: true });
+    globalThis.Worker = class { constructor() { assert.fail('no model is needed here'); } };
+    globalThis.AudioContext = class {
+        audioWorklet = { addModule: async () => {} };
+        createMediaStreamSource = () => ({ connect() {} });
+        async resume() {}
+        close() {}
+    };
+    globalThis.AudioWorkletNode = class {
+        port = {};
+        constructor() { taps.push(this.port); }
+    };
+    let [deaf, there] = [false, true];
+    const far = { sound: (s) => there && out.push(s.length) > 0, quiet: () => out.push('quiet') };
+    const hearing = ears((s) => states.push(s), () => assert.fail('it tells that itself'), () => deaf, () => far);
+    await hearing.start();
+    const comes = (n) => sound(0.001, n).forEach((data) => taps[0].onmessage({ data }));
+    comes(5);
+    deaf = true;
+    comes(5);
+    deaf = false;
+    comes(1);
+    assert.deepEqual(out, [2 * FRAME, 2 * FRAME, 'quiet'], 'a whisper is sent like all else; half of two is not kept');
+    there = false;
+    comes(4);
+    there = true;
+    comes(2);
+    assert.deepEqual(states, ['loading', 'listening', 'lost', 'listening']);
+    hearing.stop();
+    comes(2);
+    assert.equal(out.length, 4);
+});
+
 test('what was forgotten is not heard later', () => {
     const cutter = new Cutter();
     [...room, ...word].forEach((f) => cutter.hears(f));

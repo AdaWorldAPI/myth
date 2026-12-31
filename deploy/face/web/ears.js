@@ -1,6 +1,8 @@
-// Listens to the person and turns what they say into text, all of it in this
-// browser: the sound goes into a model that runs here and is forgotten. English
-// only.
+// Listens to the person. If the responder has ears of its own, the sound goes there
+// as it comes, and it says what it heard: a phone that reads a face has little left
+// for that, and there it is told by more than loudness whether somebody speaks, so
+// they may whisper. Otherwise it is turned into text in this browser: the sound goes
+// into a model that runs here and is forgotten. English only.
 //
 // Sound comes as frames of 512 samples, 32 ms. `Cutter` decides where somebody
 // starts and stops to speak, `ears-worker.js` writes down what lies between.
@@ -11,6 +13,7 @@ export const FRAME = 512;
 
 const LOUD = 0.006; // below this nothing is speech, however quiet the room is
 const OVER = 3; // how far speech lies above the room
+const BESIDE = 0.2; // and beside the voice that was just heard: less than this is the room between two words
 const BEFORE = 10; // frames kept from before the first loud one: a word starts softly
 const PAUSE = 22; // so many quiet ones end what was said, 0.7 s
 const SHORT = 8; // with fewer loud ones it was a click or a cough
@@ -26,6 +29,7 @@ export class Cutter {
     #frames = [];
     #loud = 0;
     #quiet = 0;
+    #voice = 0;
 
     /// Whether somebody is speaking.
     get speaking() { return this.#loud >= 3; }
@@ -34,9 +38,9 @@ export class Cutter {
     hears(frame) {
         const now = loudness(frame);
         this.#room = now < this.#room ? Math.max(now, 0.002) : this.#room + (now - this.#room) * 0.003;
-        const loud = now > Math.max(LOUD, OVER * this.#room);
+        const loud = now > Math.max(LOUD, OVER * this.#room, BESIDE * this.#voice);
         this.#frames.push(frame);
-        if (loud) [this.#loud, this.#quiet] = [this.#loud + 1, 0];
+        if (loud) [this.#loud, this.#quiet, this.#voice] = [this.#loud + 1, 0, Math.max(now, 0.98 * this.#voice)];
         else this.#quiet++;
         if (!this.#loud) {
             this.#frames = this.#frames.slice(-BEFORE);
@@ -52,7 +56,7 @@ export class Cutter {
     }
 
     /// Whatever was begun is not finished.
-    forget() { [this.#frames, this.#loud, this.#quiet] = [[], 0, 0]; }
+    forget() { [this.#frames, this.#loud, this.#quiet, this.#voice] = [[], 0, 0, 0]; }
 }
 
 /// Whether the model is there; a site may come without it.
@@ -60,8 +64,10 @@ export const present = () => fetch('./ears/config.json', { method: 'HEAD' }).the
 
 /// `says` is told how it goes: 'loading', 'listening', 'speaking', 'writing', 'off'
 /// or a sentence about what went wrong. `heard` gets every text. While `deaf` says so nothing
-/// is heard: that is the page's own voice.
-export function ears(says, heard, deaf = () => false) {
+/// is heard: that is the page's own voice. `far` gives the ears of the responder if it has some:
+/// `sound(samples)` takes the next of it and says whether it went out, `quiet()` that nothing follows
+/// for now. What comes of it the responder tells by itself.
+export function ears(says, heard, deaf = () => false, far = () => null) {
     let [worker, stream, context] = [];
     let run = 0;
     const stop = () => {
@@ -88,20 +94,47 @@ export function ears(says, heard, deaf = () => false) {
             done();
         };
     });
+    /// Every frame goes out, two at a time.
+    const sends = (tap, there, on) => {
+        let [half, quiet, lost] = [null, true, false];
+        tap.port.onmessage = ({ data }) => {
+            if (!on()) return;
+            if (deaf()) {
+                if (!quiet) there.quiet();
+                [half, quiet] = [null, true];
+                return;
+            }
+            if (!half) return half = data;
+            const both = new Float32Array(2 * FRAME);
+            both.set(half);
+            both.set(data, FRAME);
+            [half, quiet] = [null, false];
+            const out = there.sound(both);
+            if (out === lost) says(out ? 'listening' : 'lost');
+            lost = !out;
+        };
+    };
     const start = async () => {
         const mine = ++run;
         try {
+            const there = far();
             says('loading');
-            // Asked for first: it needs the tap that started this.
-            const mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+            // Asked for first: it needs the tap that started this. What takes away noise takes away a whisper.
+            const mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: !there, autoGainControl: true } });
             if (mine !== run) return mic.getTracks().forEach((t) => t.stop());
             stream = mic;
-            await ready();
+            if (!there) await ready();
             if (mine !== run) return;
             context = new AudioContext({ sampleRate: RATE });
             await context.audioWorklet.addModule('./ears-tap.js');
             if (mine !== run) return;
             const tap = new AudioWorkletNode(context, 'tap', { numberOfOutputs: 0 });
+            if (there) {
+                sends(tap, there, () => mine === run);
+                context.createMediaStreamSource(mic).connect(tap);
+                await context.resume();
+                return says('listening');
+            }
             const cutter = new Cutter();
             let writing = 0;
             const state = () => says(cutter.speaking ? 'speaking' : writing ? 'writing' : 'listening');
