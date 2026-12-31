@@ -20,11 +20,6 @@
             <p class="note" id="privacy">The camera picture stays in your browser. Nothing is uploaded or stored.</p>
         </div>
     </div>
-    <fieldset id="ways" class="card" hidden><legend>Mode</legend>
-        <label title="Does what your face does"><input type="radio" name="way" value="1">Mirror</label>
-        <label title="Responds with another expression"><input type="radio" name="way" value="2">Respond</label>
-        <label title="Responds, and also moves by itself"><input type="radio" name="way" value="3">Interact</label>
-        <meter min="0" max="1" aria-label="Progress to Interact" hidden></meter></fieldset>
     <p id="meet" class="card" hidden>Look at this face and tap it once. Then it knows when you look at it.</p>
     <section id="learn" class="card" aria-live="polite" hidden>
         <p></p>
@@ -34,11 +29,7 @@
     </section>
     <section id="talk" class="card" hidden><button type="button" class="fieldview-action">Talk</button><p aria-live="polite"></p></section>
     <section id="game" class="card" hidden><button type="button" class="fieldview-action">Play</button><p aria-live="polite"></p></section>
-    <aside id="feeling" class="card" aria-label="Feelings" hidden><details><summary></summary>
-        <input list="feelings" placeholder="What do you feel?" aria-label="What do you feel?" autocomplete="off"><datalist id="feelings"></datalist>
-        <div><button type="button" class="fieldview-action" value="teach">Show it</button>
-            <button type="button" class="fieldview-action" value="keep"></button></div>
-        <p class="note"></p></details></aside>
+    <aside id="memory" class="card" aria-label="Memory" hidden><button type="button" class="fieldview-action"></button><p class="note"></p></aside>
     <aside id="readings" class="card" aria-label="Readings" hidden><details><summary>Readings</summary>{surface}<p class="note" id="pace"></p></details></aside>
     <script type="module" src="./page.js"></script>
 </body>

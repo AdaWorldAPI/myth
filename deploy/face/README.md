@@ -3,18 +3,22 @@
 The camera picture on one side, a face that does what yours does on the other.
 Everything runs in the visitor's browser; the server hands out files.
 
-- `web/picture.js` shows a face made of photographs, as they are: the one closest
-  to the reading is on the screen, and the next fades in over it. Where the head
-  is in another place the pictures change without a fade, or two faces would be
-  seen at once. Nothing is bent, painted or recoloured; a photograph is only cut
-  out of its sheet and scaled evenly. Test:
-  `node --test deploy/face/web/picture.test.mjs`.
+- `web/picture.js` shows a face made of photographs, as they are. Mouth, brows and
+  eyes each come from a photograph of their own, cut out with a soft edge, so an
+  eye closes over a smile. A movement was photographed in steps; neighbours fade
+  into each other by as much as the reading says, so it goes on without steps. The
+  picture as a whole follows the head a little and breathes (not if the visitor
+  asked for less motion). When the head leans further, a photograph of that takes
+  over at once, or two faces would be seen. Nothing is bent, painted or recoloured.
+  Flushed cheeks and a lowered smile are photographs too.
+  Test: `node --test deploy/face/web/picture.test.mjs`.
 - `web/photos/` holds the sheets, of a generated person who does not exist, and
   `list.json`: per photograph its square on the sheet (`x`, `y`, `size`), how the
   head leans from upright (turn, nod, tilt in degrees), how far the mouth is open
   (`gap`) and what the landmarker reads on it (`reads`). A photograph with a
   `whole` shows more than the face. The numbers of two smiles in between are set
-  by hand, so that the steps are even; the landmarker reads .60 on both.
+  by hand, so that the steps are even; the landmarker reads .60 on both. Those of
+  the sheets `warm` and `lips` are set by hand as well.
 - When nobody has been in view, or looked at the face, for ten seconds, the
   picture draws back and the head goes down on the arms. It comes up as soon as
   somebody is back. Without a responder the page does not know where the eyes look,
@@ -25,15 +29,20 @@ Everything runs in the visitor's browser; the server hands out files.
   face shows what comes back instead of a copy. The page then asks the person to
   look at the face and tap once; before that, where they look counts as not known.
   Without both the page only mirrors.
-  With a responder there is a mode switch: *Mirror* copies, *Respond* shows another
-  expression, *Interact* also moves by itself. The service decides what that looks
-  like; the page only sends the number and keeps it in the browser.
+  A responder may have a head of its own: then the face on the page moves by itself
+  and is not turned with the person's head. Nothing is stored about the person
+  unless they tap "Remember me"; the page says what would be, and "Forget me"
+  has it deleted.
+- `web/voice.js` plays what the responder says, if it sends sound, and moves the
+  lips with it. A browser plays sound only after the first tap. Test:
+  `node --test deploy/face/web/voice.test.mjs`.
 - `web/ears.js` writes down what the person says, if the responder takes words and
   the person taps "Talk". A small model for English speech
   ([Moonshine tiny](https://huggingface.co/UsefulSensors/moonshine-tiny), MIT,
   run by [transformers.js](https://github.com/huggingface/transformers.js),
   Apache-2.0) does it in the page: the sound never leaves the browser, only the
-  text goes to the responder. It is about 40 MB and is loaded at the first tap.
+  text goes to the responder. It hears nothing while the page itself speaks. It is
+  about 40 MB and is loaded at the first tap.
   `ears.sh <site>` fetches it, pinned and checked; without it the page has no
   ears. Test: `node --test deploy/face/web/ears.test.mjs`.
 - `web/own.js` learns the person's face in 40 seconds: how it reads at rest
@@ -48,8 +57,7 @@ Everything runs in the visitor's browser; the server hands out files.
   `face_landmarker_witness` example), which also measures how the head turns.
 
 On a phone held upright the face is above the camera picture and the readings
-are folded away. The page keeps the screen on, draws the face only when it
-moves, and needs a browser with wasm SIMD (Safari 16.4 and later).
+are folded away. The page keeps the screen on and needs a browser with wasm SIMD (Safari 16.4 and later).
 
 Build and run: `docker build -f deploy/face/Dockerfile -t face .` in the
 repository root, then `docker run -p 8080:8080 face`. A camera needs `https`

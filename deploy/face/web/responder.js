@@ -1,23 +1,31 @@
 // A service that computes the drawn face instead of a copy. The readings go to one
 // address, a frame a message; what comes back is shown instead of a copy.
 //
-// Little-endian. There: 52 scores as f32 in the landmarker's order and one byte
+// Little-endian. There: 52 scores as f32 in the landmarker's order, then turn, nod and tilt
+// of the head in degrees, f32 (only to a responder that sends its own head), and one byte
 // for where the eyes look (0 not known, 1 at the place looked at during the tap,
 // 3 away); nothing for nobody in view; two bytes, an i16, for the feeling the person
 // says is behind their face from now on, 0 for none; three, an i16 and a number, for
-// the feeling behind the face that question was about; four, a number from 1 and three
-// zeros, for the mode: 1 mirror, 2 respond, 3 interact, sent only if it is not the first;
+// the feeling behind the face that question was about;
 // five for the game: 1, 1 or 0 for in or out, and three zeros; or 2, an i16 and a u16, for
 // the feeling that went with the moment of that number.
 // Back: 52 scores, the width of the pupils, the feeling taken to be behind the person's
 // face (0 for none known), how many such sayings are stored (NaN if none ever are), the
 // number of an open question (0 for none): what was behind the face just now, whether
-// words are taken (1), how far mode 2 is on the way to mode 3 (0 to 1), how it is with a
+// words are taken (1), how far the two know each other (0 to 1), how it is with a
 // game (0 there is none, 1 not in it, 2 on the way, 3 in it), the number of a moment of the
 // game that has no feeling yet (0 for none) and what stood out in it, what their figure in
 // the game is after (1 to 7, 0 for whatever the game does by itself), how sure that is (0.5
 // not at all, up to 1), whether the one in sight sees it (0 nobody is, 1 yes, 2 no) and how
 // much was learned of how the person plays, all f32; and once, as a text, the names of the feelings, a number, a tab and a name on each line.
+//
+// A responder with a head of its own sends five more: its turn, nod and tilt in degrees, how
+// flushed its cheeks are (0 to 1) and whether its chin rests on its hand (1). Then the face on
+// the page moves by itself and not with the person's head.
+//
+// Four bytes that begin with 8 say whether the person speaks just now (1 or 0), with 9 that
+// this page can play sound, with 10 that what is said may be stored too. Sound comes as one
+// message for each sentence, see `voice.js`.
 //
 // To a responder that takes words, what the person says goes as a text. The answer comes
 // as one too, as a JSON string, so it begins with a quotation mark.
@@ -28,6 +36,8 @@
 //
 // The key is in the fragment of the page's address, which no browser sends to a
 // server, and goes out only as a subprotocol to that one address.
+import { isSound } from './voice.js';
+
 const CHANNELS = 52;
 
 const AGAIN_MS = 3000;
@@ -39,10 +49,8 @@ const KEY = /^[A-Za-z0-9_-]{24,}$/;
 const PLACE = 'face-page.responder.1';
 /// What a code of `code()` looks like.
 const CODE = /^[A-Za-z0-9_-]{32}$/;
-const WAY = 'face-page.way.1';
-
-/// The modes, by number.
-const WAYS = [1, 2, 3];
+/// Whether what is said may be stored: only for who agreed to that.
+const TALK = 'face-page.talk.1';
 
 /// Every place in this browser that holds a code, whatever it was called when it was stored.
 const places = () => Object.keys(localStorage).filter((k) => /^face-page\.\w+\.1$/.test(k) && CODE.test(localStorage.getItem(k)));
@@ -57,8 +65,8 @@ export function code() {
 
 /// `says` is told what happens to the readings, `news` whenever something else is to
 /// be shown: names came, or everything was deleted (`true`) or was not (`false`).
-/// `answered` gets the answers in words.
-export function meet(address, says, news = () => {}, answered = () => {}) {
+/// `answered` gets the answers in words, `sounds` the messages with sound.
+export function meet(address, says, news = () => {}, answered = () => {}, sounds = null) {
     // The key counts, not what it is called: links from before stay valid.
     const given = [...new URLSearchParams(location.hash.slice(1)).values()].filter(Boolean);
     if (!address || !given.length) return null;
@@ -75,24 +83,26 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
     let feelings = new Map();
     let [behind, remembered, asks, words, deleting, wait, times] = [0, NaN, 0, false, false, AGAIN_MS, 0];
     let mine = null;
-    let [way, progress] = [1, NaN];
+    let progress = NaN;
     let [game, moment, joined, plan] = [0, null, false, null];
+    let [own, plays, talk, speaking] = [null, false, false, false];
     try {
         mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
-        way = WAYS.find((w) => w === Number(localStorage.getItem(WAY))) ?? 1;
+        talk = Boolean(mine) && localStorage.getItem(TALK) === '1';
     } catch { /* no storage, nobody to remember */ }
     const open = () => {
         [wait, times] = [AGAIN_MS, times + 1];
         socket = new WebSocket(address, ['face', key, ...(mine ? [mine] : [])]);
         socket.binaryType = 'arraybuffer';
         socket.onopen = () => {
-            if (way !== 1) tellWay();
             if (joined) tellGame();
+            if (plays) tell(9, true);
+            if (talk) tell(10, true);
         };
         socket.onmessage = ({ data }) => {
             if (data === '') {
-                [deleting, mine] = [false, null];
-                try { places().forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
+                [deleting, mine, talk] = [false, null, false];
+                try { [...places(), TALK].forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
                 return news(true);
             }
             if (data[0] === '"') return answered(JSON.parse(data));
@@ -100,6 +110,7 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
                 feelings = named(data);
                 return news();
             }
+            if (isSound(data)) return sounds?.(data);
             const face = new Float32Array(data);
             if (face.length <= CHANNELS) return;
             [behind, remembered, asks, words] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0, face[CHANNELS + 4] === 1];
@@ -107,6 +118,7 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
             game = face[CHANNELS + 6] || 0;
             moment = face[CHANNELS + 7] ? { number: face[CHANNELS + 7], what: face[CHANNELS + 8] } : null;
             plan = face.length > CHANNELS + 12 && game === 3 ? { after: face[CHANNELS + 9], sure: face[CHANNELS + 10], seen: face[CHANNELS + 11], learned: face[CHANNELS + 12] } : null;
+            own = face.length > CHANNELS + 17 ? { head: [...face.slice(CHANNELS + 13, CHANNELS + 16)], flush: face[CHANNELS + 16], rests: face[CHANNELS + 17] === 1 } : null;
             if (!names.length) return;
             answer = Object.fromEntries(names.map((name, i) => [name, face[i]]));
         };
@@ -114,11 +126,11 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
         socket.onclose = () => {
             if (deleting) news(false);
             [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
-            [game, moment, plan] = [0, null, null];
+            [game, moment, plan, own, speaking] = [0, null, null, null, false];
             setTimeout(open, wait);
         };
     };
-    const tellWay = () => socket.send(new Uint8Array([way, 0, 0, 0]));
+    const tell = (what, on) => socket.send(new Uint8Array([what, on ? 1 : 0, 0, 0]));
     const tellGame = () => socket.send(new Uint8Array([1, joined ? 1 : 0, 0, 0, 0]));
     open();
     const ready = () => socket.readyState === WebSocket.OPEN;
@@ -131,17 +143,8 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
         behind: () => behind,
         /// How many sayings they remember, NaN if they keep nothing.
         remembered: () => remembered,
-        /// The mode: 1 mirror, 2 respond, 3 interact.
-        way: () => way,
-        /// How far mode 2 is on the way to mode 3, 0 to 1; NaN if it is not sent.
+        /// How far the two know each other, 0 to 1; NaN if it is not sent.
         progress: () => progress,
-        /// Use this mode from now on, and at the next visit.
-        use(next) {
-            if (!WAYS.includes(next) || next === way) return;
-            way = next;
-            try { localStorage.setItem(WAY, way); } catch { /* until the page is closed */ }
-            if (ready()) tellWay();
-        },
         /// The number of the question they ask, 0 for none.
         asks: () => asks,
         /// This feeling was behind the face that question was about; whether it went out.
@@ -166,6 +169,21 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
             if (ready()) socket.send(new Uint8Array([2, feeling & 255, (feeling >> 8) & 255, number & 255, number >> 8]));
             return ready();
         },
+        /// How its head is and more, `{ head, flush, rests }`, or null if it has none of its own.
+        own: () => own,
+        /// This page plays sound from now on.
+        hears() {
+            plays = true;
+            if (ready()) tell(9, true);
+        },
+        /// The person begins or stops to speak.
+        speaks(on) {
+            if (on === speaking || !ready()) return;
+            speaking = on;
+            tell(8, on);
+        },
+        /// Whether what is said may be stored too.
+        talked: () => talk,
         /// Whether they take words. To somebody who does not, none may be sent.
         listens: () => words && ready(),
         /// The person said this; whether it went out.
@@ -182,10 +200,15 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
         says(feeling) {
             if (ready()) socket.send(new Int16Array([feeling]));
         },
-        /// Be somebody they remember, from now on.
+        /// Be somebody they remember, from now on, with what is said.
         keep() {
-            mine = code();
-            try { localStorage.setItem(PLACE, mine); } catch { /* until the page is closed */ }
+            if (mine) {
+                talk = true;
+                try { localStorage.setItem(TALK, '1'); } catch { /* until the page is closed */ }
+                return ready() && tell(10, true);
+            }
+            [mine, talk] = [code(), true];
+            try { localStorage.setItem(PLACE, mine); localStorage.setItem(TALK, '1'); } catch { /* until the page is closed */ }
             wait = 0;
             socket.close();
         },
@@ -200,9 +223,12 @@ export function meet(address, says, news = () => {}, answered = () => {}) {
             sent = scores;
             if (!scores) return socket.send(new ArrayBuffer(0));
             names = Object.keys(scores).slice(0, CHANNELS);
-            const message = new DataView(new ArrayBuffer(CHANNELS * 4 + 1));
+            const head = own && ['turn', 'nod', 'tilt'].map((n) => scores[n] ?? NaN);
+            const last = CHANNELS * 4 + (head ? 12 : 0);
+            const message = new DataView(new ArrayBuffer(last + 1));
+            head?.forEach((v, i) => message.setFloat32(CHANNELS * 4 + i * 4, v, true));
             names.forEach((name, i) => message.setFloat32(i * 4, scores[name], true));
-            message.setUint8(CHANNELS * 4, scores.gaze ?? 0);
+            message.setUint8(last, scores.gaze ?? 0);
             socket.send(message);
         },
     };

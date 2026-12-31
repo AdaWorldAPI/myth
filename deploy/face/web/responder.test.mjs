@@ -102,23 +102,16 @@ test('nobody is known who did not ask for it', () => {
     assert.deepEqual(page(stored).lines[0].protocols[2], stored[PLACE]);
 });
 
-test('the mode is sent when it changes and on every new connection', () => {
-    const { responder, lines, stored } = page();
+test('no mode is sent, also if one was stored before, and closeness is not words', () => {
+    const { responder, lines } = page({ 'face-page.way.1': '3' });
     lines[0].onopen();
-    assert.deepEqual([responder.way(), lines[0].sent], [1, []], 'a mirror needs no word');
-    responder.use(2);
-    responder.use(2);
-    responder.use(7);
-    assert.deepEqual([responder.way(), lines[0].sent.map((m) => [...m])], [2, [[2, 0, 0, 0]]]);
+    assert.deepEqual(lines[0].sent, []);
     lines[0].onmessage(face(0.4, 0, NaN, 0, 1));
     assert.deepEqual([responder.progress(), responder.listens()], [NaN, true]);
     lines[0].onmessage(face(0.4, 0, NaN, 0, 0, 1));
-    assert.deepEqual([responder.progress(), responder.listens()], [1, false], 'progress is not words');
+    assert.deepEqual([responder.progress(), responder.listens()], [1, false]);
     lines[0].close();
-    lines[1].onopen();
-    assert.deepEqual([[...lines[1].sent[0]], responder.progress()], [[2, 0, 0, 0], NaN]);
-    assert.equal(page(stored).responder.way(), 2);
-    assert.equal(page({ 'face-page.way.1': 'x' }).responder.way(), 1);
+    assert.deepEqual(responder.progress(), NaN);
 });
 
 test('a moment of the game has a number, and going in is asked for again', () => {
@@ -148,6 +141,39 @@ test('what the figure is after is known only in a game, and an older responder d
     at(3, 0, 0, 0, 0.5, 0, 3);
     lines[0].close();
     assert.equal(responder.plan(), null);
+});
+
+test('a responder with a head of its own gets the head of the person, an older one does not', () => {
+    const { responder, lines: [line] } = page();
+    responder.sees({ ...seen, gaze: 1, turn: 4, nod: -6 });
+    assert.deepEqual([responder.own(), line.sent.at(-1).byteLength], [null, 209]);
+    line.onmessage(face(0.4, 0, NaN, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 3, -2, 5, 0.5, 1));
+    assert.deepEqual(responder.own(), { head: [3, -2, 5], flush: 0.5, rests: true });
+    responder.sees({ ...seen, jawOpen: 0.6, gaze: 1, turn: 4, nod: -6 });
+    const m = line.sent.at(-1);
+    assert.deepEqual([m.byteLength, m.getFloat32(208, true), m.getFloat32(212, true), m.getFloat32(216, true), m.getUint8(220)], [221, 4, -6, NaN, 1]);
+    line.close();
+    assert.equal(responder.own(), null);
+});
+
+test('it is told that somebody speaks, that sound can play, and what may be stored', () => {
+    const { responder, lines, stored } = page();
+    responder.speaks(true);
+    responder.speaks(true);
+    responder.speaks(false);
+    responder.hears();
+    assert.deepEqual(lines[0].sent.map((m) => [...m]), [[8, 1, 0, 0], [8, 0, 0, 0], [9, 1, 0, 0]]);
+    assert.equal(responder.talked(), false);
+    responder.keep();
+    lines[1].onopen();
+    assert.deepEqual([responder.talked(), lines[1].sent.map((m) => [...m])], [true, [[9, 1, 0, 0], [10, 1, 0, 0]]]);
+    lines[1].onmessage({ data: '' });
+    assert.deepEqual([responder.talked(), stored], [false, {}], 'both go');
+    // Who agreed to less before is asked again and stays the same person.
+    const before = page({ [PLACE]: 'x'.repeat(32) });
+    assert.deepEqual([before.responder.known(), before.responder.talked()], [true, false]);
+    before.responder.keep();
+    assert.deepEqual([before.stored[PLACE], before.responder.talked(), [...before.lines[0].sent[0]]], ['x'.repeat(32), true, [10, 1, 0, 0]]);
 });
 
 test('links and codes from before the names changed stay valid', () => {
