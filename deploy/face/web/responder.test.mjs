@@ -340,3 +340,28 @@ test('the page as an app keeps its key, also when nobody is remembered any more'
     globalThis.location = { ...location, hash: '' };
     assert.equal(meet('wss://service.example/face', () => {}).known(), false, 'it opens, and knows nobody');
 });
+
+test('what is stored is locked with a word, and a ticket that is never stored opens it', () => {
+    const { lines, stored, responder } = page({ [PLACE]: 'x'.repeat(32) });
+    const state = (...bytes) => new Uint8Array([15, ...bytes]).buffer;
+    responder.locks('Which smell?', 'cinnamon');
+    assert.ok(!lines[0].sent.some((m) => typeof m === 'string'), 'it has said nothing of locks');
+    const texts = () => lines.at(-1).sent.splice(0).filter((m) => typeof m === 'string');
+    lines[0].onmessage({ data: state(1, 3, 0) });
+    assert.deepEqual(responder.lock(), { is: 1, tries: 3, wait: 0 });
+    texts();
+    responder.asksAgain();
+    responder.opens('my\nanswer');
+    assert.deepEqual(texts(), ['\u0001ask', '\u0001word\nmy answer']);
+    lines[0].onmessage({ data: '{"ticket":"good"}' });
+    lines[0].onclose();
+    assert.deepEqual(lines.at(-1).protocols, ['face', KEY, 'x'.repeat(32), 'good']);
+    assert.ok(!JSON.stringify(stored).includes('good'), 'loaded again, it is asked for again');
+    lines.at(-1).onmessage({ data: state(2, 5, 0) });
+    responder.locks('Which\nsmell?', 'cinnamon');
+    responder.unlocked();
+    responder.shuts();
+    assert.deepEqual(texts(), ['\u0001set\nWhich smell?\ncinnamon', '\u0001off', '\u0001lock']);
+    lines.at(-1).onclose();
+    assert.deepEqual(lines.at(-1).protocols, ['face', KEY, 'x'.repeat(32)], 'locked');
+});

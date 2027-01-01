@@ -39,6 +39,12 @@
 // more (0), as from the start. The answer is 13, 1 or 0 and the number of the visit there as u16. It
 // ends with the connection and is never asked for again by itself.
 //
+// What is stored of a person may be locked with a word of theirs. Then a responder says so as 15, how it is (0 there is no
+// word, 1 locked, 2 open, 3 that word was not taken), how many tries are left and for how many tens of minutes none is
+// taken. Until the word came it treats them as a stranger. A JSON object with a ticket says that it was right; the
+// connection ends, and the next one is open with the ticket as one more subprotocol. It is never stored, so the
+// page asks again when it is loaded again. What the page sends for it are texts that begin with the sign 1.
+//
 // Sayings are stored between two visits only if the person wants it. Then this
 // page makes up a code, keeps it in this browser and sends it along as another
 // subprotocol. One byte asks to delete everything; an empty text says it is done.
@@ -115,6 +121,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     // Whether what is stored is open there, null until that is known; whether they agreed to less; and the number of the
     // visit for another program, 0 while it is not shared.
     let [saved, less, shared] = [null, false, 0];
+    // How it is with the lock, and what shows that the word was given to this page.
+    let [lock, ticket] = [{ is: null, tries: 0, wait: 0 }, null];
     try {
         mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
         talk = Boolean(mine) && localStorage.getItem(TALK) === EVERYTHING;
@@ -145,7 +153,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     }
     const open = () => {
         [wait, times] = [AGAIN_MS, times + 1];
-        socket = new WebSocket(address, ['face', key, ...(mine ? [mine] : [])]);
+        socket = new WebSocket(address, ['face', key, ...(mine ? [mine, ...(ticket ? [ticket] : [])] : [])]);
         socket.binaryType = 'arraybuffer';
         socket.onopen = () => {
             if (joined) tellGame();
@@ -154,11 +162,16 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         };
         socket.onmessage = ({ data }) => {
             if (data === '') {
-                [deleting, mine, talk, less] = [false, null, false, false];
+                [deleting, mine, talk, less, ticket] = [false, null, false, false, null];
                 store();
                 return news(true);
             }
             if (data[0] === '"') return answered(JSON.parse(data));
+            if (data[0] === '{') {
+                ticket = JSON.parse(data).ticket ?? ticket;
+                if (lock.is === 1) wait = 0; // it ends now, and the next one is open
+                return;
+            }
             if (data[0] === '[') return heard(JSON.parse(data)[0]);
             if (typeof data === 'string') {
                 feelings = named(data);
@@ -168,6 +181,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
                 const [what, on, low, high] = new Uint8Array(data);
                 // Without a number it is shared all the same, and that is what has to be seen.
                 if (what === 13) shared = on ? low + 256 * high || -1 : 0;
+                if (what === 15) lock = { is: on, tries: low, wait: high };
                 return;
             }
             if (isSound(data)) return sounds?.(data);
@@ -192,7 +206,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             if (deleting) news(false);
             [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
             [game, moment, plan, own, speaking] = [0, null, null, null, false];
-            [saved, shared] = [null, 0];
+            [saved, shared, lock] = [null, 0, { is: null, tries: 0, wait: 0 }];
             setTimeout(open, wait);
         };
     };
@@ -284,13 +298,35 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         agreedToLess: () => less,
         /// The address of this page for them, in any browser: what opens what is stored of them.
         bookmark() {
-            const way = new URLSearchParams({ key, me: mine, ...(talk ? { said: EVERYTHING } : {}) });
+            const way = new URLSearchParams({ key, ...(mine ? { me: mine } : {}), ...(talk ? { said: EVERYTHING } : {}) });
             return `${location.origin}${location.pathname}${location.search}#${way}`;
         },
         /// The page is an app in this browser from now on.
         installed() {
             try { localStorage.setItem(APP, '1'); localStorage.setItem(KEPT, key); } catch { /* then it only mirrors */ }
         },
+        /// How it is with a word of theirs, `{ is, tries, wait }`: null where there are no locks, 0 there is none, 1 what is stored is locked, 2 it is open, 3
+        /// a word was not taken; how many more answers may be wrong; and for how many tens of minutes none is taken.
+        lock: () => lock,
+        /// Ask for this word with this question from now on, when somebody comes with this code.
+        locks(question, word) {
+            // One that knows no locks would take it for something that was said.
+            if (!ready() || lock.is === null) return;
+            lock = { ...lock, is: 0 }; // what was so with the one before is no answer to this one
+            socket.send(`\u0001set\n${question.replaceAll('\n', ' ')}\n${word}`);
+        },
+        /// Ask for none any more.
+        unlocked() { if (ready()) socket.send('\u0001off'); },
+        /// Be a stranger until the word comes again.
+        shuts() {
+            ticket = null;
+            wait = 0;
+            if (ready()) socket.send('\u0001lock');
+        },
+        /// Ask the question once more.
+        asksAgain() { if (ready()) socket.send('\u0001ask'); },
+        /// This is the answer, for who rather types it.
+        opens(word) { if (ready()) socket.send(`\u0001word\n${word.replaceAll('\n', ' ')}`); },
         /// Another program may look at this visit, or may not any more.
         share(on) { if (ready()) tell(13, on); },
         /// The number of this visit for it, -1 if it has none, 0 while nobody may look.
@@ -313,7 +349,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         },
         /// This browser does not know any more who they are. What is stored stays, for who has the code.
         unlink() {
-            [mine, talk, less] = [null, false, false];
+            [mine, talk, less, ticket] = [null, false, false, null];
             store();
             wait = 0;
             socket.close();

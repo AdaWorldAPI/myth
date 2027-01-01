@@ -62,10 +62,17 @@ Everything runs in the visitor's browser; the server hands out files.
 - The landmarker is the one of `crates/myth_face_overlay` (see its
   `face_landmarker_witness` example), which also measures how the head turns.
 
+What is stored may be locked with a word, if the responder offers that ("Secret word"):
+somebody writes a question, and whoever comes with this browser later is a stranger until
+one word of the answer is right. The page sends the word once, stores it nowhere, and
+forgets that it was given when it is loaded again.
+
 To have the page as an app with a name and an icon of its own, lay a web app manifest at
 `/srv/app/manifest.json` and its icons beside it. Then the page offers "Install" at the
 top, in browsers that can. Its `start_url` is the plain address: the page keeps its key
-in the browser once it is installed. Without that file it is a page as before.
+in the browser once it is installed. Without that file it is a page as before. On a phone the
+button is called "Home screen". On an iPhone or iPad no page can ask for that, so it says
+where to tap, and the address that is saved there has the key in it.
 
 On a phone held upright the face is above the camera picture and the readings
 are folded away. The page keeps the screen on and needs a browser with wasm SIMD (Safari 16.4 and later).
