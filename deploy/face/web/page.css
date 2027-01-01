@@ -147,7 +147,7 @@ h1 {
 }
 
 /* Each of them begins a line. */
-#memory #shared, #memory #chats {
+#memory #shared, #memory #chats, #memory #guessed {
     flex-basis: calc(100% - 5.5rem);
 }
 
@@ -377,6 +377,39 @@ a.fieldview-action {
 }
 
 #learn form {
+    margin: 0;
+}
+
+/* What she guesses: as long as it is, the page stays where it is. */
+#learn ul {
+    max-height: 40vh;
+    margin: 0 0 0.5rem;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    font-size: 0.9375rem;
+    text-align: left;
+}
+
+#learn li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0;
+    border-top: 1px solid var(--border);
+}
+
+#learn li span {
+    flex: 1;
+    overflow-wrap: anywhere;
+}
+
+#learn li small {
+    display: block;
+}
+
+#learn li .fieldview-action {
+    flex: none;
     margin: 0;
 }
 

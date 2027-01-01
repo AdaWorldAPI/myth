@@ -205,9 +205,12 @@ function say(text, first, second, next = teach, last = rest) {
     }
     bar.hidden = Boolean(first);
     wants({});
-    third.hidden = google.hidden = form.hidden = true;
+    third.hidden = google.hidden = form.hidden = supposed.hidden = true;
     lesson.hidden = false;
 }
+
+/// What she guesses, one by one.
+const supposed = document.getElementById('supposed');
 
 /// The name and the password as a browser knows them, so that it offers to keep them and fills them in.
 const form = document.getElementById('login');
@@ -297,19 +300,45 @@ box.addEventListener('click', (e) => {
 });
 
 /// What is stored of the person, and only if they want that.
-const [keep, link, lets, latch, linked] = ['keep', 'link', 'share', 'lock', 'chats'].map((what) => memory.querySelector(`[value="${what}"]`));
-const [stored, looked, chatting] = ['saved', 'shared', 'chats'].map((id) => document.getElementById(id));
+const [keep, link, lets, latch, linked, guessing] = ['keep', 'link', 'share', 'lock', 'chats', 'guesses'].map((what) => memory.querySelector(`[value="${what}"]`));
+const [stored, looked, chatting, guessed] = ['saved', 'shared', 'chats', 'guessed'].map((id) => document.getElementById(id));
 heard = (gone) => {
     if (gone === true) instead('Everything about you is deleted.', 'Good', null, rest);
     if (gone === false) instead('It could not be deleted now. Please try again in a moment.', 'Close', null, rest);
 };
-const STORES = 'your typical expressions as numbers, what you did when the face did something, and everything we both say, as text, with what it was about, how it was for me and what you smiled at. Also what I guess about you from that, up to 63 guesses, always marked as guesses. If you play, also what you went for in which situation. No picture, no sound, no name.';
+const STORES = 'your typical expressions as numbers, what you did when the face did something, and everything we both say, as text, with what it was about, how it was for me and what you smiled at. Also what I guess about you from that, up to 63 guesses, always marked as guesses, which you can see and delete one by one. If you play, also what you went for in which situation. No picture, no sound, no name.';
 const yes = () => { rest(); responder.keep(); };
 keep.addEventListener('click', () => {
     if (!responder.known()) return instead(`Shall I remember you? ${responder.host} then stores ${STORES} You can have it deleted here at any time.`, 'Remember me', 'Not now', yes);
     const now = responder.agreedToLess() ? 'Until now I stored the last 512 things we said. From now on I would store all of it. Shall I?' : 'I remember you, but not what we say. Shall I?';
     instead(`${now} ${responder.host} then stores ${STORES}`, 'Yes', 'Not now', yes);
 });
+
+/// What she guesses about the person, with a button for each that takes it out.
+const SUPPOSED = 'You never told me this, I only guess it from what you said. If one is wrong, tell me: then I do not think it again. If you delete one, it is gone, and one day I might guess it anew.';
+function supposes(text) {
+    const all = responder.guesses() ?? [];
+    instead(text ?? (all.length ? SUPPOSED : 'I guess nothing about you.'), 'Close', null, rest);
+    supposed.replaceChildren(...all.map(({ at, text, from, so }) => {
+        const [item, what, why, off] = ['li', 'span', 'small', 'button'].map((tag) => document.createElement(tag));
+        what.textContent = text;
+        const said = so === true ? 'You said that it is so.' : so === false ? 'You said that it is not so.' : '';
+        why.textContent = [from && `From: \u201c${from}\u201d`, said].filter(Boolean).join(' ');
+        [off.type, off.className, off.textContent, off.ariaLabel] = ['button', 'fieldview-action', 'Delete', `Delete: ${text}`];
+        off.addEventListener('click', async () => {
+            const mine = course;
+            supposed.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+            const gone = await responder.drops(at);
+            // They may be somewhere else by now.
+            if (mine === course) supposes(gone ? null : 'It could not be deleted now. Please try again in a moment.');
+        });
+        what.append(why);
+        item.append(what, off);
+        return item;
+    }));
+    supposed.hidden = !all.length;
+}
+guessing.addEventListener('click', () => supposes());
 
 /// This browser and what is stored are two things: one can go without the other.
 const unlink = () => instead('Shall I forget everything about you, or shall only this browser forget who you are?', 'Delete everything', 'Only this browser', () => {
@@ -521,6 +550,7 @@ function told() {
         looks,
         on: !looks ? 'Nobody looks on.' : `Another program may look on${looks > 0 ? `: visit ${looks}` : ''}.`,
         share: looks ? 'Stop' : 'Share',
+        guesses: known && !locked ? responder.guesses()?.length ?? 0 : 0,
         names: known && !locked && responder.chats()?.at.length ? responder.chats().names : null,
     };
 }
@@ -533,6 +563,8 @@ if (responder) {
         stored.classList.toggle('locked', now.locked);
         told15();
         looked.classList.toggle('shared', Boolean(now.looks));
+        guessed.hidden = !now.guesses;
+        put(guessed.lastElementChild, `I guess ${now.guesses === 1 ? 'one thing' : `${now.guesses} things`} about you.`);
         chatting.hidden = !now.names;
         chatting.classList.toggle('shared', Boolean(now.names?.length));
         put(chatting.lastElementChild, now.names?.length ? `Your chats share this memory: ${list(now.names)}.` : 'None of your chats shares this memory.');
@@ -540,7 +572,7 @@ if (responder) {
         if (now.saved && mark.href !== responder.bookmark()) mark.href = responder.bookmark();
         put(stored.lastElementChild, now.text);
         put(looked.lastElementChild, now.on);
-        for (const [button, name] of [[keep, now.keep], [latch, now.latch], [link, now.link], [lets, now.share], [linked, !now.names ? '' : now.names.length ? 'End' : 'Connect']]) {
+        for (const [button, name] of [[keep, now.keep], [latch, now.latch], [link, now.link], [lets, now.share], [guessing, now.guesses ? 'Look' : ''], [linked, !now.names ? '' : now.names.length ? 'End' : 'Connect']]) {
             button.hidden = !name;
             put(button, name);
         }
