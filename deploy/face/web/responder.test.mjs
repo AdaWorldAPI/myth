@@ -366,6 +366,28 @@ test('what is stored is locked with a word, and a ticket that is never stored op
     assert.deepEqual(lines.at(-1).protocols, ['face', KEY, 'x'.repeat(32)], 'locked');
 });
 
+test('chats share what is stored only where there is such a thing, and a grant comes to who waits for it', async () => {
+    const { lines, responder } = page({ [PLACE]: 'x'.repeat(32) });
+    const texts = () => lines.at(-1).sent.splice(0).filter((m) => typeof m === 'string');
+    texts();
+    assert.equal(responder.chats(), null);
+    assert.equal(await responder.allows('https://mcp.example'), null);
+    responder.endsChats();
+    assert.deepEqual(texts(), [], 'it would take that for something that was said');
+    lines[0].onmessage({ data: '{"chats":["Claude"],"at":["https://mcp.example"]}' });
+    assert.deepEqual(responder.chats(), { names: ['Claude'], at: ['https://mcp.example'] });
+    assert.equal(lines.length, 1, 'that is no ticket');
+    const grant = responder.allows('https://mcp.example');
+    lines[0].onmessage({ data: '{"grant":"good"}' });
+    assert.equal(await grant, 'good');
+    responder.endsChats();
+    assert.deepEqual(texts(), ['\u0001chat\nhttps://mcp.example', '\u0001chats off']);
+    const lost = responder.allows('https://mcp.example');
+    lines[0].close();
+    assert.equal(await lost, null, 'nobody waits forever');
+    assert.equal(responder.chats(), null);
+});
+
 test('a link for guests lets a stranger in, and takes nothing from who has a key', () => {
     const link = 'guest-link-of-one-of-the-games';
     const from = (line) => line.sent.filter((m) => typeof m === 'string');
