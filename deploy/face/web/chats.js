@@ -35,6 +35,21 @@ export function missing(responder, { at }) {
     return responder.chats().at.includes(at) ? '' : 'no';
 }
 
+/// What there is to say now, asked every quarter of a second with what is `missing`: that, if it is something new, `late`
+/// once it has been waiting for ten seconds, and null if the page already says it. After `late` the question is asked
+/// again, for that took its place.
+export function turns() {
+    let [before, waited] = [null, 0];
+    const next = (now) => {
+        waited = now === 'wait' ? waited + 1 : 0;
+        if (waited === 40) return before = 'late';
+        if (now === 'wait' || now === before) return null;
+        return before = now;
+    };
+    next.again = () => { before = null; };
+    return next;
+}
+
 /// Claude, ChatGPT and Claude: `Claude (2) and ChatGPT`.
 export function list(names) {
     const many = new Map();
