@@ -67,6 +67,10 @@ somebody writes a question, and whoever comes with this browser later is a stran
 one word of the answer is right. The page sends the word once, stores it nowhere, and
 forgets that it was given when it is loaded again.
 
+A link that is open to everybody, on a page or in a game, is the address with
+`#guest=<key>`. The responder knows each such key and where its link is. Who has a key of
+their own and follows one keeps theirs; the plain address is as before.
+
 To have the page as an app with a name and an icon of its own, lay a web app manifest at
 `/srv/app/manifest.json` and its icons beside it. Then the page offers "Install" at the
 top, in browsers that can. Its `start_url` is the plain address: the page keeps its key
