@@ -1,6 +1,7 @@
 // node --test
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { code, meet, named } from './responder.js';
 
 const KEY = 'abcdefghijklmnopqrstuvwx';
@@ -215,4 +216,79 @@ test('deleted is what they say is deleted, and nothing else', () => {
     lines[1].close();
     assert.deepEqual([news, responder.known(), stored], [[false, true], false, {}]);
     assert.deepEqual(lines[2].protocols, ['face', KEY]);
+});
+
+test('another program looks on only for as long as it is allowed, and a new connection does not allow it', () => {
+    const { responder, lines } = page();
+    lines[0].onopen();
+    assert.deepEqual([responder.shared(), lines[0].sent], [0, []], 'never by itself');
+    responder.share(true);
+    assert.deepEqual([...lines[0].sent[0]], [13, 1, 0, 0]);
+    assert.equal(responder.shared(), 0, 'it is so once the responder says so');
+    lines[0].onmessage({ data: Uint8Array.from([13, 1, 44, 1]).buffer });
+    assert.equal(responder.shared(), 300);
+    lines[0].onmessage({ data: Uint8Array.from([13, 1, 0, 0]).buffer });
+    assert.equal(responder.shared(), -1, 'without a number it is shared, too');
+    responder.share(false);
+    lines[0].onmessage({ data: Uint8Array.from([13, 0, 0, 0]).buffer });
+    assert.equal(responder.shared(), 0);
+    lines[0].onmessage({ data: Uint8Array.from([13, 1, 1, 0]).buffer });
+    lines[0].close();
+    lines[1].onopen();
+    assert.deepEqual([responder.shared(), lines[1].sent], [0, []]);
+});
+
+test('saved is what is open there, and nothing before anybody can say', () => {
+    const none = page();
+    none.lines[0].onmessage(face(0.4, 0, NaN));
+    assert.equal(none.responder.saved(), false);
+    const { responder, lines } = page({ [PLACE]: 'x'.repeat(32) });
+    assert.equal(responder.saved(), null);
+    lines[0].onmessage(face(0.4, 0, NaN));
+    assert.equal(responder.saved(), false, 'known, but it did not open');
+    lines[0].onmessage(face(0.4, 0, 0));
+    assert.equal(responder.saved(), true);
+    lines[0].close();
+    assert.equal(responder.saved(), null);
+});
+
+test('who agreed to the last 512 things is asked before everything is stored', () => {
+    const TALK = 'face-page.talk.1';
+    const { responder, lines, stored } = page({ [PLACE]: 'x'.repeat(32), [TALK]: '1' });
+    lines[0].onopen();
+    assert.deepEqual([responder.talked(), responder.agreedToLess(), lines[0].sent], [false, true, []]);
+    responder.keep();
+    assert.deepEqual([responder.talked(), responder.agreedToLess(), stored[TALK], [...lines[0].sent[0]]], [true, false, '2', [10, 1, 0, 0]]);
+    const again = page(stored);
+    again.lines[0].onopen();
+    assert.deepEqual([...again.lines[0].sent[0]], [10, 1, 0, 0]);
+});
+
+test('a browser can forget who they are, and another one is told by the code', () => {
+    const mine = 'y'.repeat(32);
+    const { responder, lines, stored } = page({ [PLACE]: mine, 'face-page.talk.1': '2' });
+    assert.equal(responder.code(), mine);
+    responder.unlink();
+    assert.deepEqual([responder.known(), stored, lines[1].protocols, lines[0].sent], [false, {}, ['face', KEY], []], 'nothing is deleted there');
+    const other = page();
+    assert.ok(!other.responder.is('short') && !other.responder.known());
+    assert.ok(other.responder.is(mine) && other.responder.known());
+    assert.deepEqual([other.lines[1].protocols, other.stored[PLACE], other.responder.talked()], [['face', KEY, mine], mine, false]);
+});
+
+test('what a game gives along is no key', () => {
+    const context = 'A'.repeat(60);
+    globalThis.location = { hash: `#game=${context}` };
+    assert.equal(meet('wss://service.example/face', () => {}), null);
+    assert.deepEqual(page({}, `game=${context}&key`).lines[0].protocols, ['face', KEY]);
+});
+
+/// A name that is there twice stops the whole page before it begins, and no other test reads that file.
+test('no name of the page is taken twice', () => {
+    const text = readFileSync(new URL('./page.js', import.meta.url), 'utf8');
+    const lists = [...text.matchAll(/^import (.+?) from/gm)].flatMap(([, what]) => what.replace(/[{}]/g, ',').split(','));
+    const own = [...text.matchAll(/^(?:const|let|function|async function) +(?:[[{]([^\]}]+)[\]}]|([\w$]+))/gm)].flatMap(([, many, one]) => (many ?? one).split(','));
+    const names = [...lists, ...own].map((n) => n.trim()).filter(Boolean);
+    assert.ok(names.includes('share') && names.includes('keep') && names.length > 40, String(names.length));
+    assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
 });
