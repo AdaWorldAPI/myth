@@ -16,8 +16,12 @@ const canvas = document.getElementById('picture');
 const lesson = document.getElementById('learn');
 const memory = document.getElementById('memory');
 const talk = document.getElementById('talk');
+/// Everything that is not the two of them, behind one button.
+const [menu, more] = ['menu', 'more'].map((id) => document.getElementById(id));
+const opens = (is) => { more.classList.toggle('open', is); menu.ariaExpanded = String(is); };
+menu.addEventListener('click', () => opens(!more.classList.contains('open')));
 // On a phone the readings would lie over the person's own face: a tap opens them.
-box.firstElementChild.open = matchMedia('(min-width: 60rem) and (min-height: 32rem)').matches;
+box.firstElementChild.open = !document.body.dataset.responder && matchMedia('(min-width: 60rem) and (min-height: 32rem)').matches;
 
 const mirrored = new URLSearchParams(location.search).get('mirror') !== '0';
 canvas.classList.toggle('mirrored', mirrored);
@@ -33,6 +37,7 @@ const says = voice(() => responder?.hears());
 returns();
 let wish = brought();
 const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => says.play(sound), (what) => understood(what), { open: document.body.dataset.guest, asks: true });
+document.body.classList.toggle('meets', Boolean(responder));
 // A browser plays no sound before the first tap or key.
 if (responder) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
 
@@ -130,7 +135,7 @@ function move(draw) {
         last = time;
         met ||= Boolean(scores);
         // Who talks, reads a question here or answers one looks away from the face, but not from the page.
-        const busy = !lesson.hidden || talk.classList.contains('on') || talk.matches(':has(input:focus)') || says.busy();
+        const busy = !lesson.hidden || more.classList.contains('open') || talk.classList.contains('on') || talk.matches(':has(input:focus)') || says.busy();
         alone = !met || (scores && (busy || scores.gaze !== AWAY)) ? 0 : alone + ms;
         canvas.dataset.shows = draw(now.slice(0, -3), now.slice(-3), ms, alone < PATIENCE_MS, { own: Boolean(own), flush: own?.flush, rests: own?.rests && !mouth, speaks: Boolean(mouth) });
         requestAnimationFrame(frame);
@@ -206,6 +211,7 @@ function say(text, first, second, next = teach, last = rest) {
     bar.hidden = Boolean(first);
     wants({});
     third.hidden = google.hidden = form.hidden = supposed.hidden = true;
+    opens(false);
     lesson.hidden = false;
 }
 
@@ -506,7 +512,8 @@ const MAY = 'It can then look around in everything I remember of you: what we sa
 linked.addEventListener('click', () => {
     const { names, at } = responder.chats() ?? { names: [], at: [] };
     if (names.length) return instead(`${list(names)} can look around in what I remember of you. Shall I end that, for all of them? What they told me stays.`, 'End it', 'Leave it', () => { rest(); responder.endsChats(); });
-    instead(`Shall your chats with Claude or ChatGPT know what I remember of you? Add a connector there with the address ${at[0]}/mcp and sign in. You then come back to this page, and I ask you once more.`, 'Good', null, rest);
+    const address = `${at[0]}/mcp`;
+    instead(`In Claude or ChatGPT, add this as a connector:\n${address}`, 'Copy', 'Close', () => { navigator.clipboard?.writeText(address).catch(() => {}); rest(); });
 });
 
 /// One of them wants it now.
@@ -628,21 +635,25 @@ const WRITES_MS = 5000;
 const DOES = { off: '', loading: 'One moment, I am getting my ears…', listening: 'I am listening.', speaking: 'I hear you…', writing: 'I hear you…', lost: 'The connection is gone. I am looking for it…' };
 if (responder) {
     const here = await present();
-    let [on, does, last] = [false, '', []];
+    // What was said last by each, what to know beside it, and whether it is only that somebody listens.
+    let [on, does, calm, theirs, its, trouble] = [false, '', true, '', '', ''];
     const show = () => {
-        const text = [...last, does].filter(Boolean).join('\n');
+        const field = calm && does && !writes.hidden;
+        const text = [theirs && `You: ${theirs}`, its, trouble, field ? '' : does].filter(Boolean).join('\n');
         if (words.textContent !== text) words.textContent = text;
+        const hint = field ? does : mouth.hidden ? 'Write…' : 'Or write…';
+        if (writes.placeholder !== hint) writes.placeholder = hint;
     };
     const tells = (text) => {
-        last = [`You: ${responder.lock().is === 1 ? '…' : text}`]; // it may be their word
         const went = responder.tells(text);
-        if (!went) last.push('The connection is gone, so I did not get it.');
+        // It may be their word.
+        [theirs, its, trouble] = [responder.lock().is === 1 ? '…' : text, '', went ? '' : 'The connection is gone, so I did not get it.'];
         show();
         return went;
     };
     const hearing = ears((how) => {
         if (!responder.listensItself()) responder.speaks(how === 'speaking');
-        does = DOES[how] ?? how;
+        [does, calm] = [DOES[how] ?? how, ['off', 'listening', 'speaking', 'writing'].includes(how)];
         if (!(how in DOES) || how === 'off') on = false;
         mouth.textContent = on ? 'Stop' : 'Talk';
         talk.classList.toggle('on', on);
@@ -650,12 +661,13 @@ if (responder) {
     }, tells, () => says.busy(), () => (responder.listensItself() ? responder : null));
     understood = (what) => {
         if (!on) return;
-        if (typeof what === 'string') last = [`You: ${what}`];
-        does = DOES[{ 1: 'speaking', 2: 'writing' }[what] ?? 'listening'];
+        if (typeof what === 'string') [theirs, its, trouble] = [what, '', ''];
+        [does, calm] = [DOES[{ 1: 'speaking', 2: 'writing' }[what] ?? 'listening'], true];
         show();
     };
     answered = (text) => {
-        last = [...last.slice(-1), text];
+        // What is said without an answer in between stands alone.
+        [theirs, its, trouble] = [its ? '' : theirs, text, ''];
         show();
     };
     mouth.addEventListener('click', () => {
@@ -685,11 +697,14 @@ if (responder) {
         mouth.hidden = !(responder.listensItself() || (here && responder.listens())) && !on;
         writes.hidden = !responder.listens() && document.activeElement !== writes;
         talk.hidden = mouth.hidden && writes.hidden;
+        menu.classList.toggle('shared', Boolean(responder.shared()));
     }, 200);
 }
 
 // A tap on these is not the "I look into the camera" tap.
-for (const place of [box, lesson, memory, talk, game]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
+for (const place of [box, lesson, memory, talk, game, menu, more]) place.addEventListener('pointerdown', (e) => e.stopPropagation());
+// Beside it, it closes.
+addEventListener('pointerdown', () => opens(false));
 
 // The first time, offer it as soon as there is a face.
 if (!known) {

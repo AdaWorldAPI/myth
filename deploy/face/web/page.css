@@ -280,23 +280,7 @@ a.fieldview-action {
     display: none;
 }
 
-/* Talking and playing, one below the other however long the words are: beside what the page asks for, at the top of
-   the face. A tap between them goes to the face. */
-#with {
-    position: fixed;
-    inset: calc(0.75rem + env(safe-area-inset-top)) auto auto calc(0.75rem + env(safe-area-inset-left));
-    max-width: min(20rem, 55%);
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
-    pointer-events: none;
-}
-
-#with > * {
-    pointer-events: auto;
-}
-
+/* Talking, and the way to everything else. */
 #talk {
     box-sizing: border-box;
     padding: 0.5rem 0.75rem;
@@ -321,7 +305,8 @@ a.fieldview-action {
 }
 
 #talk form {
-    flex: 1 1 100%;
+    flex: 1;
+    min-width: 0;
     margin: 0;
 }
 
@@ -446,23 +431,6 @@ a.fieldview-action {
         width: min(24rem, 92%);
     }
 
-    /* At the top of the camera picture, so that it never lies over the other face. */
-    #with {
-        inset: calc(55% + 0.5rem) calc(0.5rem + env(safe-area-inset-right)) auto calc(0.5rem + env(safe-area-inset-left));
-        max-width: none;
-    }
-
-    #talk {
-        padding: 0.25rem 0.5rem;
-        font-size: 0.75rem;
-    }
-
-    #game {
-        align-self: flex-end;
-        padding: 0.25rem 0.5rem;
-        font-size: 0.75rem;
-    }
-
     #learn {
         inset: auto 0 calc(45% + 0.5rem);
         width: min(24rem, 92%);
@@ -475,5 +443,189 @@ a.fieldview-action {
         min-height: 2.75rem;
         line-height: 2.75rem;
         padding-block: 0;
+    }
+}
+
+/* Without somebody who answers the page is a mirror with its readings beside it. */
+#more {
+    display: contents;
+}
+
+#menu {
+    display: none;
+}
+
+/* With somebody it is them: their face as large as the screen, the camera picture small in a corner, what they say
+   below like a subtitle, one line to talk and write, and everything else behind one button. */
+body.meets {
+    --bg: #000;
+    background: #000;
+    color: #f2f2f2;
+}
+
+.meets #mirror {
+    inset: 0 auto 0 50%;
+    width: min(100vw, 100dvh);
+    transform: translateX(-50%);
+    mask: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+
+.meets #myth-canvas {
+    inset: calc(0.75rem + env(safe-area-inset-top)) calc(0.75rem + env(safe-area-inset-right)) auto auto;
+    width: 11rem;
+    height: 8.25rem;
+    z-index: 1;
+    border-radius: var(--radius-sm, 10px);
+    opacity: 0.85;
+}
+
+.meets #witness-setup, .meets #learn {
+    z-index: 3;
+}
+
+.meets #with {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 2;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 5rem calc(0.75rem + env(safe-area-inset-right)) calc(0.75rem + env(safe-area-inset-bottom)) calc(0.75rem + env(safe-area-inset-left));
+    background: linear-gradient(transparent, rgb(0 0 0 / 0.75) 45%);
+    pointer-events: none;
+}
+
+.meets #with button, .meets #with input {
+    pointer-events: auto;
+}
+
+.meets #talk {
+    flex: 1;
+    max-width: 36rem;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.meets #talk p {
+    order: -1;
+    flex: 1 1 100%;
+    max-height: 35dvh;
+    overflow-y: auto;
+    text-align: center;
+    font-size: 1.125rem;
+    line-height: 1.4;
+    text-shadow: 0 0 0.5rem #000, 0 0 0.125rem #000;
+}
+
+.meets #with .fieldview-action, .meets #talk input {
+    min-height: 2.75rem;
+    padding-block: 0;
+    line-height: 2.75rem;
+    border-radius: 1.375rem;
+    border-color: rgb(255 255 255 / 0.25);
+    background: rgb(20 20 24 / 0.75);
+}
+
+.meets #talk input {
+    padding-inline: 1rem;
+    line-height: normal;
+}
+
+.meets #talk.on button {
+    border-color: #7dffa0;
+}
+
+.meets #menu {
+    display: block;
+    position: relative;
+    margin: 0;
+    min-width: 2.75rem;
+}
+
+/* Who looks on is to be seen also while the rest is not. */
+#menu .led {
+    position: absolute;
+    top: 0;
+    right: 0;
+    visibility: hidden;
+}
+
+#menu.shared .led {
+    visibility: visible;
+}
+
+.meets #more {
+    position: fixed;
+    inset: auto 0 calc(4.25rem + env(safe-area-inset-bottom));
+    z-index: 3;
+    display: none;
+    box-sizing: border-box;
+    width: min(24rem, calc(100% - 1.5rem));
+    max-height: 70dvh;
+    margin-inline: auto;
+    padding: 0.5rem;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm, 10px);
+    background: #15161a;
+}
+
+.meets #more.open {
+    display: grid;
+    gap: 0.25rem;
+}
+
+.meets #more > * {
+    position: static;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0.5rem;
+    border: 0;
+    background: none;
+    font-size: 0.9375rem;
+    opacity: 1;
+}
+
+.meets #more > [hidden] {
+    display: none;
+}
+
+.meets #more #install {
+    padding-block: 0;
+    border: 1px solid var(--border);
+}
+
+.meets #meet {
+    inset: calc(10rem + env(safe-area-inset-top)) 0 auto;
+    z-index: 1;
+    width: min(20rem, 80%);
+}
+
+.meets #learn {
+    inset: auto 0 calc(4.25rem + env(safe-area-inset-bottom));
+    width: min(24rem, calc(100% - 1.5rem));
+    background: #15161a;
+}
+
+@media (max-aspect-ratio: 1/1) {
+    /* The picture ends above the words, and goes over into the dark. */
+    .meets #mirror {
+        inset: 0 0 26%;
+        width: auto;
+        transform: none;
+        mask: linear-gradient(#000 82%, transparent);
+    }
+
+    .meets #picture {
+        width: max(103%, 74dvh);
+    }
+
+    .meets #myth-canvas {
+        width: 5.5rem;
+        height: 7.25rem;
     }
 }
