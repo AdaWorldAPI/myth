@@ -28,7 +28,7 @@ let heard = () => {}; // until there is something to show it in
 let answered = () => {};
 let understood = () => {};
 const says = voice(() => responder?.hears());
-const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => says.play(sound), (what) => understood(what));
+const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => says.play(sound), (what) => understood(what), { open: document.body.dataset.guest, asks: true });
 // A browser plays no sound before the first tap or key.
 if (responder) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
 
@@ -177,7 +177,7 @@ stayAwake();
 /// Learning a face: the page asks, the person does, a step at a time. Nothing
 /// counts while no face is in view.
 const [line, bar] = [lesson.querySelector('p'), lesson.querySelector('progress')];
-const [start, stop] = lesson.querySelectorAll('button');
+const [start, stop, third] = lesson.querySelectorAll('button');
 let course = 0;
 
 /// `then` is what the first button does, `other` what the second does.
@@ -191,8 +191,12 @@ function say(text, first, second, next = teach, last = rest) {
     }
     bar.hidden = Boolean(first);
     wants({});
+    third.hidden = form.hidden = true;
     lesson.hidden = false;
 }
+
+/// The name and the password as a browser knows them, so that it offers to keep them and fills them in.
+const form = document.getElementById('login');
 
 /// What is to be typed beside what was said, each with its line.
 const [asks, word] = ['asks', 'word'].map((id) => document.getElementById(id));
@@ -313,8 +317,20 @@ const give = () => {
 const hide = () => history.replaceState(null, '', plain);
 mark.addEventListener('click', (e) => {
     e.preventDefault();
-    give();
-    instead(`Your link back to me. ${HOW} It opens what I know about you in any browser, so give it to nobody.`, 'I saved it', null, () => { rest(); hide(); });
+    instead('So that you come back to me in any browser: shall yours keep the login, like for other pages, or do you want a link? Either opens what I know about you, so give it to nobody.', 'Keep the login', 'A link', () => {
+        instead('Any name will do, it stays in your browser.', 'Keep it', 'Back', () => {
+            const name = called.value.trim();
+            if (!name) return called.focus();
+            pass.value = responder.login();
+            form.requestSubmit();
+            rest();
+            keeps(name);
+        }, () => mark.click());
+        logs('-');
+    }, () => {
+        give();
+        instead(`Your link back to me. ${HOW}`, 'I saved it', null, () => { rest(); hide(); });
+    });
 });
 
 /// A word of theirs, so that whoever else sits at this browser is a stranger.
@@ -353,6 +369,60 @@ function told15() {
     if (is === 3) return sets('That did not work. ');
     instead('From now on I ask you when you come back. I keep the word so that nobody can read it, me neither: if you forget it, all that is left is to have everything deleted.', 'Good', null, rest);
 }
+
+/// Who somebody wants to be in a browser that knows nobody. Nothing goes out before they have said so.
+const [called, pass] = ['name', 'pass'].map((id) => document.getElementById(id));
+/// Shows the form for a login; `line` is the password of a new one.
+function logs(line) {
+    form.hidden = false;
+    pass.parentElement.hidden = Boolean(line);
+    pass.value = line ?? '';
+    pass.autocomplete = line ? 'new-password' : 'current-password';
+    called.focus();
+}
+/// Has the browser keep it. One that cannot be asked to offers it by itself when a form with a password is sent.
+async function keeps(name) {
+    try {
+        if (window.PasswordCredential) await navigator.credentials.store(new PasswordCredential({ id: name, name, password: responder.login() }));
+    } catch { /* they said no, and may use the link */ }
+}
+function welcome() {
+    instead('Hello. Who would you like to be here?', 'Sign up', 'Sign in', signUp, signIn);
+    third.textContent = 'Anonymous';
+    third.hidden = false;
+}
+function signUp() {
+    instead(`Then I know you again. Any name will do, it stays in your browser. ${responder.host} stores ${STORES} You can have it deleted here at any time.`, 'Sign up', 'Back', () => {
+        const name = called.value.trim();
+        if (!name) return called.focus();
+        rest();
+        responder.keep();
+        pass.value = responder.login(); // for a browser that looks at what is sent
+        form.requestSubmit();
+        keeps(name);
+    }, welcome);
+    logs('-');
+}
+async function signIn() {
+    instead('Your browser can fill this in. A link you saved works as the password, too.', 'Sign in', 'Back', () => {
+        if (!responder.signsIn(pass.value)) return instead('That is no login of mine.', 'Again', 'Back', signIn, welcome);
+        form.requestSubmit();
+        rest();
+    }, welcome);
+    logs();
+    try {
+        const kept = window.PasswordCredential && await navigator.credentials.get({ password: true, mediation: 'optional' });
+        if (kept && !form.hidden && responder.signsIn(kept.password)) rest();
+    } catch { /* they type it */ }
+}
+form.addEventListener('submit', (e) => e.preventDefault());
+for (const field of [called, pass]) field.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    then();
+});
+third.addEventListener('click', () => { rest(); responder.anonymous(); });
+if (responder?.waits()) welcome();
 
 /// Another program may look on, for this visit only and never by itself.
 lets.addEventListener('click', () => {

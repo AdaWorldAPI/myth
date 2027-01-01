@@ -57,6 +57,10 @@
 // `#guest=<key>` is a link that is open to everybody, on a page or in a game. Its key says where it is, so the
 // responder knows where somebody comes from. Who has a key of their own, in the address or from an earlier visit,
 // keeps it and only tells the responder about the link; nobody becomes a guest by following one.
+//
+// A page that `asks` connects to nobody by itself in a browser that knows nobody: first the person says whether they sign
+// up, sign in or stay anonymous. Signing in takes one line, `login()`, that the browser keeps as a password: the key, who
+// they are and what they agreed to. So whoever signs in elsewhere comes back as they were.
 import { isSound } from './voice.js';
 
 const CHANNELS = 52;
@@ -80,6 +84,8 @@ const KEPT = 'face-page.key';
 /// Whether the page was installed as an app. That begins at the plain address, so it needs the key also when nobody is
 /// remembered.
 const APP = 'face-page.app';
+/// Somebody stays anonymous in this tab.
+const NOBODY = 'face-page.anonymous';
 /// Who is a guest in this tab, and what they agreed to: a browser that knows somebody else.
 const GUEST = 'face-page.guest';
 
@@ -98,7 +104,8 @@ export function code() {
 /// be shown: names came, or everything was deleted (`true`) or was not (`false`).
 /// `answered` gets the answers in words, `sounds` the messages with sound, `heard` what a responder
 /// with ears says about what it hears.
-export function meet(address, says, news = () => {}, answered = () => {}, sounds = null, heard = () => {}) {
+/// `open` is the key for whoever brings none, and `asks` whether somebody new is asked who they want to be first.
+export function meet(address, says, news = () => {}, answered = () => {}, sounds = null, heard = () => {}, { open: everybody = '', asks: first = false } = {}) {
     // The key counts, not what it is called: links from before stay valid.
     // What a game gives along in its link is no key, nor is who somebody is, though both may look like one.
     const link = new URLSearchParams(location.hash.slice(1));
@@ -106,14 +113,14 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     try { if (!given.length) given.push(...[localStorage.getItem(KEPT)].filter(Boolean)); } catch { /* no storage, no key */ }
     const whence = KEY.test(link.get('guest')) ? link.get('guest') : null;
     if (!given.length && whence) given.push(whence);
+    if (!given.length && KEY.test(everybody)) given.push(everybody);
     if (!address || !given.length) return null;
-    const key = given.find((v) => KEY.test(v));
+    let key = given.find((v) => KEY.test(v));
     if (!key) {
         says('The camera picture stays in your browser. The key in the address is not one, so the page only mirrors.');
         return null;
     }
     const goes = `The camera picture stays in your browser. How your face moves, 52 numbers a frame, goes to ${new URL(address).host}, because you opened the page with its key.`;
-    says(goes);
     let socket;
     let answer = null;
     let names = [];
@@ -157,6 +164,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         ['me', 'said'].forEach((name) => link.delete(name));
         history.replaceState(null, '', `#${link}`);
     }
+    let waits = first && !mine;
+    try { if (sessionStorage.getItem(NOBODY)) waits = false; } catch { /* then they are asked again */ }
     const open = () => {
         [wait, times] = [AGAIN_MS, times + 1];
         socket = new WebSocket(address, ['face', key, ...(mine ? [mine, ...(ticket ? [ticket] : [])] : [])]);
@@ -219,8 +228,19 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     };
     const tell = (what, on) => socket.send(new Uint8Array([what, on ? 1 : 0, 0, 0]));
     const tellGame = () => socket.send(new Uint8Array([1, joined ? 1 : 0, 0, 0, 0]));
-    open();
-    const ready = () => socket.readyState === WebSocket.OPEN;
+    /// Connects now, or once more as somebody else.
+    const begin = () => {
+        if (!socket) {
+            waits = false;
+            says(goes);
+            return open();
+        }
+        wait = 0;
+        socket.close();
+    };
+    if (waits) says('The camera picture stays in your browser, and nothing else goes anywhere before you have chosen who you want to be here.');
+    else begin();
+    const ready = () => socket?.readyState === WebSocket.OPEN;
     return {
         host: new URL(address).host,
         answers: () => answer,
@@ -351,8 +371,29 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             }
             [mine, talk] = [code(), true];
             store();
-            wait = 0;
-            socket.close();
+            begin();
+        },
+        /// Whether nobody is asked yet who they want to be, so that nothing goes out.
+        waits: () => waits,
+        /// Be nobody, until this tab is closed.
+        anonymous() {
+            try { sessionStorage.setItem(NOBODY, '1'); } catch { /* until the page is closed */ }
+            begin();
+        },
+        /// What signs this person in, here and elsewhere.
+        login: () => [key, mine, talk ? EVERYTHING : ''].join('.'),
+        /// Be whoever this signs in, a `login()` or a `bookmark()`; whether it is one.
+        signsIn(line) {
+            let [theirs, who, agreed] = line.trim().split('.');
+            if (line.includes('#')) {
+                const way = new URLSearchParams(line.trim().split('#')[1]);
+                [theirs, who, agreed] = ['key', 'me', 'said'].map((n) => way.get(n));
+            }
+            if (!KEY.test(theirs) || !CODE.test(who)) return false;
+            [key, mine, talk, less, ticket] = [theirs, who, agreed === EVERYTHING, false, null];
+            store();
+            begin();
+            return true;
         },
         /// This browser does not know any more who they are. What is stored stays, for who has the code.
         unlink() {

@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="./theme/themes.css">
     <link rel="stylesheet" href="./page.css">
 </head>
-<body data-responder="{responder}">
+<body data-responder="{responder}" data-guest="{guest}">
     <canvas id="myth-canvas"></canvas>
     <div id="mirror"><canvas id="picture" role="img" aria-label="A face doing what yours does"></canvas></div>
     <div id="witness-setup">
@@ -26,8 +26,13 @@
         <progress max="1" value="0"></progress>
         <label hidden><span></span><input type="text" id="asks" maxlength="120" autocomplete="off"></label>
         <label hidden><span></span><input type="password" id="word" maxlength="60" autocomplete="off"></label>
+        <form id="login" hidden>
+            <label><span>Name</span><input type="text" id="name" name="username" maxlength="60" autocomplete="username"></label>
+            <label><span>Password</span><input type="password" id="pass" name="password"></label>
+        </form>
         <div><button type="button" class="fieldview-action" value="start"></button>
-            <button type="button" class="fieldview-action" value="stop"></button></div>
+            <button type="button" class="fieldview-action" value="stop"></button>
+            <button type="button" class="fieldview-action" value="third" hidden></button></div>
     </section>
     <button type="button" id="install" class="card fieldview-action" hidden>Install</button>
     <section id="talk" class="card" hidden><button type="button" class="fieldview-action">Talk</button><p aria-live="polite"></p></section>
@@ -35,7 +40,7 @@
     <aside id="memory" class="card" aria-label="Memory" hidden>
         <p class="state" id="saved" role="status"><i class="led"></i><span></span></p>
         <button type="button" class="fieldview-action" value="keep"></button>
-        <a class="fieldview-action" id="bookmark" hidden>Bookmark</a>
+        <a class="fieldview-action" id="bookmark" hidden>Login</a>
         <button type="button" class="fieldview-action" value="link">Unlink</button>
         <button type="button" class="fieldview-action" value="lock"></button>
         <p class="state" id="shared" role="status"><i class="led"></i><span></span></p>
