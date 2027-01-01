@@ -273,6 +273,7 @@ async function teach() {
     known = next;
     raw = undefined;
     remember(known);
+    responder?.learned();
     const missed = Panel.captions().filter((_, i) => known.unread.includes(channels[i]));
     say(missed.length ? `Learned. I could not read: ${missed.join(', ')}. More light may help.` : 'Learned. This is your face now.', 'Again', 'Close');
 }
