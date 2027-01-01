@@ -35,6 +35,10 @@
 // zeros say that nothing follows for now. Back comes a JSON array: [1] somebody speaks, [2] it is being
 // written down, [0] it was nothing, or the text that was heard.
 //
+// Four bytes that begin with 13 say that another program may look at this visit (1) or may not any
+// more (0), as from the start. The answer is 13, 1 or 0 and the number of the visit there as u16. It
+// ends with the connection and is never asked for again by itself.
+//
 // Sayings are stored between two visits only if the person wants it. Then this
 // page makes up a code, keeps it in this browser and sends it along as another
 // subprotocol. One byte asks to delete everything; an empty text says it is done.
@@ -54,8 +58,10 @@ const KEY = /^[A-Za-z0-9_-]{24,}$/;
 const PLACE = 'face-page.responder.1';
 /// What a code of `code()` looks like.
 const CODE = /^[A-Za-z0-9_-]{32}$/;
-/// Whether what is said may be stored: only for who agreed to that.
+/// Whether what is said may be stored: only for who agreed to that. Who has a 1 there agreed to the last 512 things and
+/// not to everything.
 const TALK = 'face-page.talk.1';
+const EVERYTHING = '2';
 
 /// Every place in this browser that holds a code, whatever it was called when it was stored.
 const places = () => Object.keys(localStorage).filter((k) => /^face-page\.\w+\.1$/.test(k) && CODE.test(localStorage.getItem(k)));
@@ -74,7 +80,8 @@ export function code() {
 /// with ears says about what it hears.
 export function meet(address, says, news = () => {}, answered = () => {}, sounds = null, heard = () => {}) {
     // The key counts, not what it is called: links from before stay valid.
-    const given = [...new URLSearchParams(location.hash.slice(1)).values()].filter(Boolean);
+    // What a game gives along in its link is no key, though it may look like one.
+    const given = [...new URLSearchParams(location.hash.slice(1))].filter(([name, v]) => v && name !== 'game').map(([, v]) => v);
     if (!address || !given.length) return null;
     const key = given.find((v) => KEY.test(v));
     if (!key) {
@@ -93,9 +100,13 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     let progress = NaN;
     let [game, moment, joined, plan] = [0, null, false, null];
     let [own, plays, talk, speaking, hearing] = [null, false, false, false, false];
+    // Whether what is stored is open there, null until that is known; whether they agreed to less; and the number of the
+    // visit for another program, 0 while it is not shared.
+    let [saved, less, shared] = [null, false, 0];
     try {
         mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
-        talk = Boolean(mine) && localStorage.getItem(TALK) === '1';
+        talk = Boolean(mine) && localStorage.getItem(TALK) === EVERYTHING;
+        less = Boolean(mine) && localStorage.getItem(TALK) === '1';
     } catch { /* no storage, nobody to remember */ }
     const open = () => {
         [wait, times] = [AGAIN_MS, times + 1];
@@ -108,7 +119,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         };
         socket.onmessage = ({ data }) => {
             if (data === '') {
-                [deleting, mine, talk] = [false, null, false];
+                [deleting, mine, talk, less] = [false, null, false, false];
                 try { [...places(), TALK].forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
                 return news(true);
             }
@@ -118,10 +129,17 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
                 feelings = named(data);
                 return news();
             }
+            if (data.byteLength === 4) {
+                const [what, on, low, high] = new Uint8Array(data);
+                // Without a number it is shared all the same, and that is what has to be seen.
+                if (what === 13) shared = on ? low + 256 * high || -1 : 0;
+                return;
+            }
             if (isSound(data)) return sounds?.(data);
             const face = new Float32Array(data);
             if (face.length <= CHANNELS) return;
             [behind, remembered, asks, words] = [face[CHANNELS + 1] || 0, face[CHANNELS + 2] ?? NaN, face[CHANNELS + 3] || 0, face[CHANNELS + 4] >= 1];
+            saved = !Number.isNaN(remembered);
             if ((face[CHANNELS + 4] === 2) !== hearing) {
                 hearing = !hearing;
                 says(hearing ? `${goes} While Talk is on, your voice goes there too; it is written down there, and the sound is not kept.` : goes);
@@ -139,6 +157,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             if (deleting) news(false);
             [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
             [game, moment, plan, own, speaking] = [0, null, null, null, false];
+            [saved, shared] = [null, 0];
             setTimeout(open, wait);
         };
     };
@@ -224,6 +243,16 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         line: () => (ready() ? times : 0),
         /// Whether this person asked to be remembered.
         known: () => Boolean(mine),
+        /// Whether what is stored of them is there and open; null while nobody can say.
+        saved: () => (mine ? saved : false),
+        /// Whether they agreed to less being stored than now would be.
+        agreedToLess: () => less,
+        /// What opens what is stored of them, for another browser.
+        code: () => mine,
+        /// Another program may look at this visit, or may not any more.
+        share(on) { if (ready()) tell(13, on); },
+        /// The number of this visit for it, -1 if it has none, 0 while nobody may look.
+        shared: () => shared,
         /// This feeling is behind the face from now on; 0 for nothing more said.
         says(feeling) {
             if (ready()) socket.send(new Int16Array([feeling]));
@@ -231,12 +260,28 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         /// Be somebody they remember, from now on, with what is said.
         keep() {
             if (mine) {
-                talk = true;
-                try { localStorage.setItem(TALK, '1'); } catch { /* until the page is closed */ }
+                [talk, less] = [true, false];
+                try { localStorage.setItem(TALK, EVERYTHING); } catch { /* until the page is closed */ }
                 return ready() && tell(10, true);
             }
             [mine, talk] = [code(), true];
-            try { localStorage.setItem(PLACE, mine); localStorage.setItem(TALK, '1'); } catch { /* until the page is closed */ }
+            try { localStorage.setItem(PLACE, mine); localStorage.setItem(TALK, EVERYTHING); } catch { /* until the page is closed */ }
+            wait = 0;
+            socket.close();
+        },
+        /// Be who has this code; whether it is one.
+        is(theirs) {
+            if (!CODE.test(theirs)) return false;
+            [mine, talk, less] = [theirs, false, false];
+            try { localStorage.setItem(PLACE, mine); localStorage.removeItem(TALK); } catch { /* until the page is closed */ }
+            wait = 0;
+            socket.close();
+            return true;
+        },
+        /// This browser does not know any more who they are. What is stored stays, for who has the code.
+        unlink() {
+            [mine, talk, less] = [null, false, false];
+            try { [...places(), TALK].forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
             wait = 0;
             socket.close();
         },

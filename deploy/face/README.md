@@ -31,8 +31,11 @@ Everything runs in the visitor's browser; the server hands out files.
   Without both the page only mirrors.
   A responder may have a head of its own: then the face on the page moves by itself
   and is not turned with the person's head. Nothing is stored about the person
-  unless they tap "Remember me"; the page says what would be, and "Forget me"
-  has it deleted.
+  unless they tap "Remember me"; the page says what would be. A light says
+  whether something is stored and open, as the responder tells it, and "Unlink" has it
+  deleted or only makes this browser forget who they are. For the second, and for
+  another browser, there is a code. "Share" lets another program look at this one visit,
+  if the responder offers that; it is never on by itself and ends with the connection.
 - `web/voice.js` plays what the responder says, if it sends sound, and moves the
   lips with it. A browser plays sound only after the first tap. Test:
   `node --test deploy/face/web/voice.test.mjs`.

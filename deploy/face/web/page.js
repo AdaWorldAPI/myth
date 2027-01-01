@@ -224,23 +224,65 @@ box.addEventListener('click', (e) => {
 });
 
 /// What is stored of the person, and only if they want that.
-const [keep, note] = [memory.querySelector('button'), memory.querySelector('p')];
+const [keep, link, lets] = ['keep', 'link', 'share'].map((what) => memory.querySelector(`[value="${what}"]`));
+const [stored, looked] = ['saved', 'shared'].map((id) => document.getElementById(id));
 heard = (gone) => {
     if (gone === true) instead('Everything about you is deleted.', 'Good', null, rest);
     if (gone === false) instead('It could not be deleted now. Please try again in a moment.', 'Close', null, rest);
 };
-const STORES = 'your typical expressions as numbers, what you did when the face did something, and the last 512 things you both said, as text, with which of them you smiled at. If you play, also what you went for in which situation. No picture, no sound, no name.';
+const STORES = 'your typical expressions as numbers, what you did when the face did something, and everything we both say, as text, with what it was about, how it was for me and what you smiled at. If you play, also what you went for in which situation. No picture, no sound, no name.';
+const yes = () => { rest(); responder.keep(); };
 keep.addEventListener('click', () => {
-    const yes = () => { rest(); responder.keep(); };
     if (!responder.known()) return instead(`Shall I remember you? ${responder.host} then stores ${STORES} You can have it deleted here at any time.`, 'Remember me', 'Not now', yes);
-    if (!responder.talked()) return instead(`I remember you, but not what we say. Shall I? ${responder.host} then stores ${STORES}`, 'Yes', 'Delete everything', yes, () => { rest(); responder.forget(); });
-    instead('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); responder.forget(); });
+    const now = responder.agreedToLess() ? 'Until now I stored the last 512 things we said. From now on I would store all of it. Shall I?' : 'I remember you, but not what we say. Shall I?';
+    instead(`${now} ${responder.host} then stores ${STORES}`, 'Yes', 'Not now', yes);
 });
+
+/// This browser and what is stored are two things: one can go without the other.
+const unlink = () => instead('Shall I forget everything about you, or shall only this browser forget who you are?', 'Delete everything', 'Only this browser', () => {
+    instead('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); responder.forget(); });
+}, () => {
+    instead(`What I know stays, and only this code opens it:\n${responder.code()}\nWrite it down, or nobody can open it or have it deleted any more, you neither.`, 'I have it. Unlink', 'Cancel', () => { rest(); responder.unlink(); });
+});
+link.addEventListener('click', () => {
+    if (responder.known()) return unlink();
+    const given = prompt('The code you wrote down in another browser:')?.trim();
+    if (given && !responder.is(given)) instead('That is not a code of mine. It has 32 signs.', 'Close', null, rest);
+});
+
+/// Another program may look on, for this visit only and never by itself.
+lets.addEventListener('click', () => {
+    if (responder.shared()) return responder.share(false);
+    instead(`Shall another program be allowed to look on? Until you go or stop it, who has the key for that at ${responder.host} can read how your face moves, what we say in this visit, also what we said before now, and how it is for me with you. Never a picture, and nothing from other visits.`, 'Allow it', 'No', () => { rest(); responder.share(true); });
+});
+
+/// What is so at this moment, and not what somebody chose.
+function told() {
+    const [known, saved, looks] = [responder.known(), responder.saved(), responder.shared()];
+    const what = responder.talked() ? 'how we get on and what we say' : responder.agreedToLess() ? 'how we get on, and what we said until now. Nothing new before you agree again' : 'how we get on, and not what we say';
+    return {
+        saved: known && saved === true,
+        text: !known ? 'I do not know you, and save nothing.' : saved === null ? 'One moment…' : saved ? `Saved: ${what}.` : 'I cannot open what is saved. Is this page open twice?',
+        keep: !known ? 'Remember me' : !responder.talked() && saved ? 'Store what we say' : '',
+        link: known ? 'Unlink' : 'I have a code',
+        looks,
+        on: !looks ? 'Nobody looks on.' : `Another program may look on${looks > 0 ? `: visit ${looks}` : ''}.`,
+        share: looks ? 'Stop' : 'Share',
+    };
+}
 if (responder) {
+    const put = (at, text) => { if (at.textContent !== text) at.textContent = text; };
     setInterval(() => {
         memory.hidden = !responder.line();
-        const [name, text] = !responder.known() ? ['Remember me', 'I forget you when you go.'] : responder.talked() ? ['Forget me', 'I remember you.'] : ['Memory', 'I remember you, but not what we say.'];
-        if (keep.textContent !== name) [keep.textContent, note.textContent] = [name, text];
+        const now = told();
+        stored.classList.toggle('saved', now.saved);
+        looked.classList.toggle('shared', Boolean(now.looks));
+        put(stored.lastElementChild, now.text);
+        put(looked.lastElementChild, now.on);
+        for (const [button, name] of [[keep, now.keep], [link, now.link], [lets, now.share]]) {
+            button.hidden = !name;
+            put(button, name);
+        }
     }, 300);
 }
 

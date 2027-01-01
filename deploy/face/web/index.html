@@ -29,7 +29,13 @@
     </section>
     <section id="talk" class="card" hidden><button type="button" class="fieldview-action">Talk</button><p aria-live="polite"></p></section>
     <section id="game" class="card" hidden><button type="button" class="fieldview-action">Play</button><p aria-live="polite"></p></section>
-    <aside id="memory" class="card" aria-label="Memory" hidden><button type="button" class="fieldview-action"></button><p class="note"></p></aside>
+    <aside id="memory" class="card" aria-label="Memory" hidden>
+        <p class="state" id="saved" role="status"><i class="led"></i><span></span></p>
+        <button type="button" class="fieldview-action" value="keep"></button>
+        <button type="button" class="fieldview-action" value="link"></button>
+        <p class="state" id="shared" role="status"><i class="led"></i><span></span></p>
+        <button type="button" class="fieldview-action" value="share"></button>
+    </aside>
     <aside id="readings" class="card" aria-label="Readings" hidden><details><summary>Readings</summary>{surface}<p class="note" id="pace"></p></details></aside>
     <script type="module" src="./page.js"></script>
 </body>
