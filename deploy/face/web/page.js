@@ -6,7 +6,7 @@ import startPanel, { Panel } from './panel/face_page.js';
 import { meet, returns } from './responder.js';
 import { gapNow, glide, longEnough, PARTS, PATIENCE_MS, picture, traits } from './picture.js';
 import { ears, present } from './ears.js';
-import { back, brought, list, missing } from './chats.js';
+import { back, brought, list, missing, turns } from './chats.js';
 import { speaking, voice } from './voice.js';
 import { drawn, learn, lids, onPhotos, own, READY_MS, recall, remember, share, STEPS } from './own.js';
 
@@ -469,16 +469,13 @@ linked.addEventListener('click', () => {
 
 /// One of them wants it now.
 function wishes() {
-    let [before, since] = [null, 0];
+    const says = turns();
     const over = () => { clearInterval(waits); wish = null; };
     const leaves = (grant) => { const to = back(wish, grant); over(); location.assign(to); };
     const waits = setInterval(() => {
-        const now = missing(responder, wish);
-        since = now === 'wait' ? since + 1 : 0;
-        if (since === 40) instead(`${wish.name} wants to share what I remember of you, but I cannot open that just now. Is this page open twice?`, 'Close', null, () => { over(); rest(); });
-        if (now === 'wait' || now === before) return;
-        before = now;
-        if (now === 'choice') return;
+        const now = says(missing(responder, wish));
+        if (now === null || now === 'choice') return;
+        if (now === 'late') return instead(`${wish.name} wants to share what I remember of you, but I cannot open that just now. Is this page open twice?`, 'Close', null, () => { over(); rest(); });
         if (now === 'key') {
             instead(`${wish.name} wants to share what I remember of you, but in this browser I do not know you. Open my page here with the link you have for it, let me remember you, and then sign in again.`, 'Close', null, rest);
             return over();
@@ -492,7 +489,7 @@ function wishes() {
         instead(`${wish.name} wants to share what I remember of you, for the chats you have there. ${MAY}`, 'Allow it', 'No', async () => {
             const grant = await responder.allows(wish.at);
             if (grant) return leaves(grant);
-            before = null; // not this time: ask again
+            says.again(); // not this time
         }, () => leaves(null));
     }, 250);
 }

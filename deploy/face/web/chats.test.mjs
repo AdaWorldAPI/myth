@@ -1,7 +1,7 @@
 // node --test
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { back, brought, list, missing } from './chats.js';
+import { back, brought, list, missing, turns } from './chats.js';
 
 const at = 'https://mcp.example';
 function address(hash) {
@@ -41,6 +41,18 @@ test('nobody is asked before they are known, open and sent from an address that 
     assert.equal(so({ lock: { is: 1 }, chats: null }), 'lock');
     assert.equal(so({ chats: null }), 'wait');
     for (const other of [[], ['https://evil.example'], [`${at}.evil.example`]]) assert.equal(so({ chats: { names: [], at: other } }), 'no');
+});
+
+test('a question is asked once, and again if something took its place', () => {
+    const says = turns();
+    const waits = (n) => Array.from({ length: n }, () => says('wait')).filter((x) => x !== null);
+    assert.deepEqual([says('who'), says('who'), says(''), says('')], ['who', null, '', null]);
+    assert.deepEqual(waits(39), []);
+    assert.equal(says(''), null, 'a short break changes nothing: the question is still there');
+    assert.deepEqual(waits(100), ['late'], 'said once');
+    assert.deepEqual([says(''), says('')], ['', null], 'and then the question comes back');
+    says.again();
+    assert.equal(says(''), '');
 });
 
 test('the names are told as one would', () => {
