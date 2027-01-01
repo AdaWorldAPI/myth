@@ -518,3 +518,21 @@ test('who went to Google comes back as themselves, with the key they left with',
         assert.deepEqual([now.responder.came(), now.responder.known(), now.lines[0].protocols], [how, false, ['face', KEY]]);
     }
 });
+
+test('a page in the background says so, and not that nobody is there', () => {
+    const { responder, lines } = page();
+    const out = () => lines.at(-1).sent.splice(0).map((m) => [...new Uint8Array(m.buffer ?? m)]).map((m) => (m.length > 4 ? 'a face' : m));
+    responder.sees(seen);
+    responder.hides(true);
+    responder.sees(null);
+    responder.sees({ ...seen });
+    assert.deepEqual(out(), ['a face', [16, 1, 0, 0]], 'nothing else while it is there');
+    // The line was lost meanwhile, as on a phone.
+    lines.at(-1).close();
+    lines.at(-1).onopen();
+    assert.deepEqual(out(), [[16, 1, 0, 0]]);
+    responder.hides(false);
+    responder.sees(null);
+    responder.sees(seen);
+    assert.deepEqual(out(), [[16, 0, 0, 0], [], 'a face']);
+});

@@ -39,8 +39,8 @@ use js_sys::{Object, Promise, Reflect};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    HtmlVideoElement, MediaStream, MediaStreamConstraints, MediaStreamTrack, MediaTrackConstraints,
-    OffscreenCanvas, OffscreenCanvasRenderingContext2d,
+    HtmlVideoElement, MediaStream, MediaStreamConstraints, MediaStreamTrack, MediaStreamTrackState,
+    MediaTrackConstraints, OffscreenCanvas, OffscreenCanvasRenderingContext2d,
 };
 
 use myth_face_landmarker::OwnedRgbFrame;
@@ -234,7 +234,9 @@ impl BrowserCamera {
             .dyn_into()
             .map_err(|_| CameraError::Start("getUserMedia did not return a MediaStream".into()))?;
 
-        match Self::start(&window, stream.clone(), options).await {
+        // `stream.clone()` is the browser's own `clone`: a second stream with tracks of its own, and the
+        // first would hold the camera for ever. This is the same one once more.
+        match Self::start(&window, Clone::clone(&stream), options).await {
             Ok(camera) => Ok(camera),
             Err(e) => {
                 stop_tracks(&stream);
@@ -384,6 +386,36 @@ impl BrowserCamera {
             frame,
             timestamp: Some(timestamp),
         }))
+    }
+
+    /// Play on after the page was hidden. A phone pauses the picture for that time, and not every browser
+    /// goes on by itself.
+    pub fn resume(&self) {
+        if self.stopped {
+            return;
+        }
+        if let Ok(playing) = self.video.play() {
+            // Refused or not, `progress` and `is_live` tell whether anything comes.
+            wasm_bindgen_futures::spawn_local(async move { drop(JsFuture::from(playing).await) });
+        }
+    }
+
+    /// Whether the camera is still given to this page and sends something. The video does not tell:
+    /// Chromium goes on counting frames after the camera was taken away.
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        self.stream.get_video_tracks().iter().any(|t| {
+            t.dyn_into::<MediaStreamTrack>()
+                .is_ok_and(|t| t.ready_state() == MediaStreamTrackState::Live && !t.muted())
+        })
+    }
+
+    /// How far the picture is: the presented frames and the media time. As long as the video plays
+    /// it changes, whether frames are read or not.
+    #[must_use]
+    pub fn progress(&self) -> (u32, f64) {
+        let presented = self.video.get_video_playback_quality().total_video_frames();
+        (presented, self.video.current_time())
     }
 
     /// Stop every track (the camera light goes off) and detach the stream.
