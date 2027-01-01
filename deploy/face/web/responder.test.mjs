@@ -365,3 +365,26 @@ test('what is stored is locked with a word, and a ticket that is never stored op
     lines.at(-1).onclose();
     assert.deepEqual(lines.at(-1).protocols, ['face', KEY, 'x'.repeat(32)], 'locked');
 });
+
+test('a link for guests lets a stranger in, and takes nothing from who has a key', () => {
+    const link = 'guest-link-of-one-of-the-games';
+    const from = (line) => line.sent.filter((m) => typeof m === 'string');
+    // A stranger comes with the key of the link, and may be remembered with it.
+    const guest = page({}, 'guest', link);
+    guest.lines[0].onopen();
+    assert.deepEqual([guest.lines[0].protocols, from(guest.lines[0])], [['face', link], []]);
+    guest.responder.keep();
+    assert.equal(guest.stored[KEPT], link);
+    // Somebody known keeps theirs, in the browser too, and says where they come from.
+    const known = { [PLACE]: 'x'.repeat(32), [KEPT]: KEY };
+    const friend = page({ ...known }, 'guest', link);
+    friend.lines[0].onopen();
+    assert.deepEqual([friend.lines[0].protocols, from(friend.lines[0])], [['face', KEY, 'x'.repeat(32)], [`\u0001from\n${link}`]]);
+    assert.deepEqual(friend.stored, known);
+    // Who was a guest and gets a key of their own has that from then on.
+    const now = page({ ...guest.stored });
+    assert.deepEqual([now.lines[0].protocols[1], now.stored[KEPT]], [KEY, KEY]);
+    // What is no key opens nothing.
+    page({}, 'guest', 'short');
+    assert.equal(meet('wss://service.example/face', () => {}), null);
+});

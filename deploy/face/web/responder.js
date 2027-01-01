@@ -53,6 +53,10 @@
 // server, and goes out only as a subprotocol to that one address. So does the code in the
 // link somebody can save as a bookmark (`me`): in the query it would stand in the logs of
 // every server on the way, and whoever reads those could open what is stored.
+//
+// `#guest=<key>` is a link that is open to everybody, on a page or in a game. Its key says where it is, so the
+// responder knows where somebody comes from. Who has a key of their own, in the address or from an earlier visit,
+// keeps it and only tells the responder about the link; nobody becomes a guest by following one.
 import { isSound } from './voice.js';
 
 const CHANNELS = 52;
@@ -98,8 +102,10 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     // The key counts, not what it is called: links from before stay valid.
     // What a game gives along in its link is no key, nor is who somebody is, though both may look like one.
     const link = new URLSearchParams(location.hash.slice(1));
-    const given = [...link].filter(([name, v]) => v && !['game', 'me', 'said'].includes(name)).map(([, v]) => v);
+    const given = [...link].filter(([name, v]) => v && !['game', 'guest', 'me', 'said'].includes(name)).map(([, v]) => v);
     try { if (!given.length) given.push(...[localStorage.getItem(KEPT)].filter(Boolean)); } catch { /* no storage, no key */ }
+    const whence = KEY.test(link.get('guest')) ? link.get('guest') : null;
+    if (!given.length && whence) given.push(whence);
     if (!address || !given.length) return null;
     const key = given.find((v) => KEY.test(v));
     if (!key) {
@@ -156,6 +162,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         socket = new WebSocket(address, ['face', key, ...(mine ? [mine, ...(ticket ? [ticket] : [])] : [])]);
         socket.binaryType = 'arraybuffer';
         socket.onopen = () => {
+            if (whence && whence !== key) socket.send(`\u0001from\n${whence}`);
             if (joined) tellGame();
             if (plays) tell(9, true);
             if (talk) tell(10, true);
@@ -191,7 +198,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             saved = !Number.isNaN(remembered);
             if ((face[CHANNELS + 4] === 2) !== hearing) {
                 hearing = !hearing;
-                says(hearing ? `${goes} While Talk is on, your voice goes there too; it is written down there, and the sound is not kept.` : goes);
+                says(hearing ? `${goes} While Talk is on, your voice goes there too; it is written down there, and the sound is not kept. What is said may go on to a provider of a language model, which finds the words for the answers.` : goes);
             }
             progress = face[CHANNELS + 5] ?? NaN;
             game = face[CHANNELS + 6] || 0;
