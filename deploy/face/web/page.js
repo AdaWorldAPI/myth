@@ -178,6 +178,14 @@ async function stayAwake() {
 document.addEventListener('visibilitychange', stayAwake);
 stayAwake();
 
+/// Readings go out with each picture that is drawn, and a hidden page draws none. Without this their last face would stay
+/// there for whoever looks at it, for as long as they are away.
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') return;
+    window.__mythFaceScores = null;
+    responder?.sees(null);
+});
+
 /// Learning a face: the page asks, the person does, a step at a time. Nothing
 /// counts while no face is in view.
 const [line, bar] = [lesson.querySelector('p'), lesson.querySelector('progress')];
