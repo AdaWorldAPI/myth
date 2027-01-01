@@ -388,6 +388,26 @@ test('chats share what is stored only where there is such a thing, and a grant c
     assert.equal(responder.chats(), null);
 });
 
+test('what is guessed can be seen and taken out, and each who waits hears of their own', async () => {
+    const { lines, responder } = page({ [PLACE]: 'x'.repeat(32) });
+    const texts = () => lines.at(-1).sent.splice(0).filter((m) => typeof m === 'string');
+    texts();
+    assert.equal(responder.guesses(), null);
+    assert.equal(await responder.drops(4), false);
+    assert.deepEqual(texts(), [], 'it would take that for something that was said');
+    const [sea, owl] = [{ at: 4, text: 'They miss the sea.', from: 'I grew up at a harbour.', so: null }, { at: 7, text: 'They like it quiet.', from: 'I work at night.', so: true }];
+    lines[0].onmessage({ data: JSON.stringify({ guesses: [owl, sea] }) });
+    assert.deepEqual(responder.guesses(), [owl, sea]);
+    const [first, second] = [responder.drops(4), responder.drops(7)];
+    assert.deepEqual(texts(), ['\u0001guess off\n4', '\u0001guess off\n7']);
+    lines[0].onmessage({ data: JSON.stringify({ guesses: [owl], gone: true }) });
+    lines[0].onmessage({ data: JSON.stringify({ guesses: [owl], gone: false }) });
+    assert.deepEqual([await first, await second, responder.guesses()], [true, false, [owl]]);
+    const lost = responder.drops(7);
+    lines[0].close();
+    assert.deepEqual([await lost, responder.guesses()], [false, null], 'nobody waits forever');
+});
+
 test('a link for guests lets a stranger in, and takes nothing from who has a key', () => {
     const link = 'guest-link-of-one-of-the-games';
     const from = (line) => line.sent.filter((m) => typeof m === 'string');

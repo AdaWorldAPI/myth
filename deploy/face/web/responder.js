@@ -52,6 +52,10 @@
 // An object with `chats` has the names of the clients that may share what is stored, and with `at` from where one can sign
 // in, see `chats.js`; without it there is no such thing there. `grant` is the answer to who wants to allow one more.
 //
+// An object with `guesses` has what it supposes about the person without having been told, `{ at, text, from, so }` each: the
+// words of theirs it has that from, and whether they said that it is so, null if nothing. They may have one taken out:
+// after the sign 1 `guess off` and its `at`. The next such object with `gone` says whether that worked.
+//
 // Sayings are stored between two visits only if the person wants it. Then this
 // page makes up a code, keeps it in this browser and sends it along as another
 // subprotocol. One byte asks to delete everything; an empty text says it is done.
@@ -166,6 +170,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     let [lock, ticket] = [{ is: null, tries: 0, wait: 0 }, null];
     // Whose chats share what is stored, null while nobody can say; and who waits for a grant.
     let [chats, granted] = [null, null];
+    // What it guesses about the person, null while nobody can say, and who waits for one of them to be gone.
+    let [guesses, leaving] = [null, []];
     try {
         mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
         talk = Boolean(mine) && localStorage.getItem(TALK) === EVERYTHING;
@@ -217,6 +223,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             if (data[0] === '{') {
                 const is = JSON.parse(data);
                 if (is.chats) chats = { names: is.chats, at: is.at ?? [] };
+                if (is.guesses) guesses = is.guesses;
+                if ('gone' in is) leaving.shift()?.(is.gone);
                 if ('grant' in is) {
                     granted?.(is.grant);
                     granted = null;
@@ -260,7 +268,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             if (deleting) news(false);
             [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
             [game, moment, plan, own, speaking] = [0, null, null, null, false];
-            [saved, shared, lock, chats] = [null, 0, { is: null, tries: 0, wait: 0 }, null];
+            [saved, shared, lock, chats, guesses] = [null, 0, { is: null, tries: 0, wait: 0 }, null, null];
+            leaving.splice(0).forEach((done) => done(false));
             granted?.(null);
             granted = null;
             setTimeout(open, wait);
@@ -409,6 +418,14 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         },
         /// None of them may any more.
         endsChats() { if (ready() && chats) socket.send('\u0001chats off'); },
+        /// What is guessed about the person, `{ at, text, from, so }` each; null where there is no such thing or nobody can say.
+        guesses: () => guesses,
+        /// The one there is to be taken out. Gives whether it is gone.
+        drops(at) {
+            if (!ready() || !guesses) return Promise.resolve(false);
+            socket.send(`\u0001guess off\n${at}`);
+            return new Promise((done) => { leaving.push(done); });
+        },
         /// This feeling is behind the face from now on; 0 for nothing more said.
         says(feeling) {
             if (ready()) socket.send(new Int16Array([feeling]));
