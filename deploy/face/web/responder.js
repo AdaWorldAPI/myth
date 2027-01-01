@@ -64,6 +64,9 @@ const CODE = /^[A-Za-z0-9_-]{32}$/;
 /// not to everything.
 const TALK = 'face-page.talk.1';
 const EVERYTHING = '2';
+/// The key, for a browser that knows somebody: the plain address is enough there, so an icon or a link somewhere else
+/// needs no key in it.
+const KEPT = 'face-page.key';
 /// Who is a guest in this tab, and what they agreed to: a browser that knows somebody else.
 const GUEST = 'face-page.guest';
 
@@ -87,6 +90,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     // What a game gives along in its link is no key, nor is who somebody is, though both may look like one.
     const link = new URLSearchParams(location.hash.slice(1));
     const given = [...link].filter(([name, v]) => v && !['game', 'me', 'said'].includes(name)).map(([, v]) => v);
+    try { if (!given.length) given.push(...[localStorage.getItem(KEPT)].filter(Boolean)); } catch { /* no storage, no key */ }
     if (!address || !given.length) return null;
     const key = given.find((v) => KEY.test(v));
     if (!key) {
@@ -122,16 +126,15 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     const store = () => {
         try {
             if (guest) return mine ? sessionStorage.setItem(GUEST, `${mine}.${talk ? EVERYTHING : ''}`) : sessionStorage.removeItem(GUEST);
-            if (!mine) return [...places(), TALK].forEach((p) => localStorage.removeItem(p));
+            if (!mine) return [...places(), TALK, KEPT].forEach((p) => localStorage.removeItem(p));
             localStorage.setItem(PLACE, mine);
+            localStorage.setItem(KEPT, key);
             if (talk) localStorage.setItem(TALK, EVERYTHING);
             else if (!less) localStorage.removeItem(TALK);
         } catch { /* until the page is closed */ }
     };
-    if (me && me !== mine) {
-        [mine, talk, less] = [me, said === EVERYTHING, false];
-        store();
-    }
+    if (me && me !== mine) [mine, talk, less] = [me, said === EVERYTHING, false];
+    if (mine) store();
     if (link.has('me')) {
         // Out of the address again: nobody who looks at it or at the list of pages visited is to have it.
         ['me', 'said'].forEach((name) => link.delete(name));

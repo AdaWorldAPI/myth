@@ -6,6 +6,7 @@ import { code, meet, named } from './responder.js';
 
 const KEY = 'abcdefghijklmnopqrstuvwx';
 const PLACE = 'face-page.responder.1';
+const KEPT = 'face-page.key';
 
 /// A page with a responder whose every connection is kept in `lines`.
 function page(stored = {}, name = 'responder', key = KEY, tab = {}) {
@@ -276,7 +277,7 @@ test('a browser can forget who they are, and a bookmark brings them back in any'
     assert.deepEqual([responder.known(), stored, lines[1].protocols, lines[0].sent], [false, {}, ['face', KEY], []], 'nothing is deleted there');
     const comes = (stored, hash = link.hash, tab = {}) => page(stored, hash.slice(1, hash.indexOf('=')), hash.slice(hash.indexOf('=') + 1), tab);
     const other = comes({});
-    assert.deepEqual([other.lines[0].protocols, other.stored], [['face', KEY, mine], { [PLACE]: mine, 'face-page.talk.1': '2' }], 'with what they agreed to');
+    assert.deepEqual([other.lines[0].protocols, other.stored], [['face', KEY, mine], { [PLACE]: mine, [KEPT]: KEY, 'face-page.talk.1': '2' }], 'with what they agreed to');
     assert.equal(location.hash, `#key=${KEY}`, 'and it is out of the address again');
     // Who had agreed to less has not agreed to more by it.
     const less = page({ [PLACE]: mine, 'face-page.talk.1': '1' }).responder.bookmark();
@@ -311,4 +312,20 @@ test('no name of the page is taken twice', () => {
     const names = [...lists, ...own].map((n) => n.trim()).filter(Boolean);
     assert.ok(names.includes('share') && names.includes('keep') && names.length > 40, String(names.length));
     assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
+});
+
+test('a browser that knows somebody needs no key in the address, and any other does', () => {
+    const bare = (stored) => { page(stored); globalThis.location = { ...location, hash: '' }; return meet('wss://service.example/face', () => {}); };
+    const { stored, responder } = page();
+    assert.equal(stored[KEPT], undefined, 'nobody asked for that');
+    responder.keep();
+    assert.equal(stored[KEPT], KEY);
+    const then = { ...stored };
+    responder.unlink();
+    assert.deepEqual(stored, {});
+    assert.equal(bare(then).known(), true);
+    assert.equal(bare({}), null);
+    // Who was known before this, too, from the next visit on.
+    const before = page({ [PLACE]: 'x'.repeat(32), 'face-page.talk.1': '1' });
+    assert.deepEqual([before.stored[KEPT], before.stored['face-page.talk.1']], [KEY, '1']);
 });
