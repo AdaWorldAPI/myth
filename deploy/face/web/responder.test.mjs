@@ -450,6 +450,30 @@ test('a new browser connects to nobody before somebody has said who they want to
     assert.ok(!comes({}, nobody.tab).responder.waits() && comes().responder.waits());
 });
 
+test('who signs in with another key than the one in the address keeps it, also when the page is opened again', async () => {
+    const [other, who, before] = [`${'o'.repeat(20)}-and-more`, 'm'.repeat(32), globalThis.fetch];
+    const first = page({}, 'responder', `${KEY}&guest=${KEY}`);
+    assert.ok(!first.responder.signsIn('nonsense'));
+    assert.equal(location.hash, `#responder=${KEY}&guest=${KEY}`);
+    assert.ok(first.responder.signsIn(`${other}.${who}.`));
+    const hash = location.hash;
+    assert.equal(hash, `#responder=${other}&guest=${KEY}`, 'and the guest link is another matter');
+    const again = page(first.stored, 'responder', hash.slice('#responder='.length));
+    assert.deepEqual(again.lines[0].protocols, ['face', other, who]);
+    assert.equal(first.stored['face-page.key'], other);
+    // To Google and back.
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ go: 'https://accounts.google.com/x' }) });
+    try { await again.responder.google(); } finally { globalThis.fetch = before; }
+    location.hash = '#google=connected';
+    returns();
+    assert.equal(new URLSearchParams(location.hash.slice(1)).get('responder'), other);
+    // The plain address stays plain.
+    const plain = page({ 'face-page.key': KEY }, 'x', '');
+    location.hash = '';
+    assert.ok(plain.responder.signsIn(`${other}.${who}.`));
+    assert.equal(location.hash, '');
+});
+
 test('who went to Google comes back as themselves, with the key they left with', async () => {
     const [friend, before] = [page(), globalThis.fetch];
     const asked = [];
@@ -474,15 +498,6 @@ test('who went to Google comes back as themselves, with the key they left with',
         returns();
         const link = new URLSearchParams(location.hash.slice(1));
         assert.deepEqual([link.get('chat'), link.get('at'), link.get('responder')], ['a question', 'https://chats.example', KEY]);
-        // Who signed in with another key than the one in the address keeps that one. What else has its name stays.
-        const other = `${'o'.repeat(20)}-and-more`;
-        const moved = page({}, 'responder', `${KEY}&guest=${KEY}`);
-        assert.ok(moved.responder.signsIn(`${other}.${'m'.repeat(32)}.`));
-        await moved.responder.google();
-        location.hash = '#google=connected';
-        returns();
-        const now = new URLSearchParams(location.hash.slice(1));
-        assert.deepEqual([now.get('responder'), now.get('guest')], [other, KEY]);
     } finally { globalThis.fetch = before; }
     // They come back: to the plain address, which knows neither the key nor the game.
     const code = 'g'.repeat(32);

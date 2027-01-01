@@ -138,8 +138,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     if (!given.length && whence) given.push(whence);
     if (!given.length && KEY.test(everybody)) given.push(everybody);
     if (!address || !given.length) return null;
-    const brought = given.find((v) => KEY.test(v));
-    let key = brought; // until they sign in with another
+    let key = given.find((v) => KEY.test(v));
     if (!key) {
         says('The camera picture stays in your browser. The key in the address is not one, so the page only mirrors.');
         return null;
@@ -436,6 +435,10 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
                 [theirs, who, agreed] = ['key', 'me', 'said'].map((n) => way.get(n));
             }
             if (!KEY.test(theirs) || !CODE.test(who)) return false;
+            // The key in the address comes first when the page is opened again, also on the way back from Google.
+            const old = [...link].filter(([name, v]) => v === key && v !== theirs && !none.includes(name));
+            old.forEach(([name]) => link.set(name, theirs));
+            if (old.length) history.replaceState(null, '', `#${link}`);
             [key, mine, talk, less, ticket] = [theirs, who, agreed === EVERYTHING, false, null];
             store();
             begin();
@@ -448,9 +451,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             const answer = await fetch('./google/begin', { method: 'POST', body }).catch(() => null);
             const go = answer?.ok ? (await answer.json()).go : null;
             if (!go?.startsWith('https://accounts.google.com/')) return null;
-            // With the key they have now, which is not the one in the address if they signed in since.
-            const way = [...link].map(([name, v]) => [name, v === brought && !none.includes(name) ? key : v]);
-            try { sessionStorage.setItem(WAY, new URLSearchParams([...way, ...Object.entries(more)])); } catch { /* see where it is read */ }
+            try { sessionStorage.setItem(WAY, new URLSearchParams([...link, ...Object.entries(more)])); } catch { /* see where it is read */ }
             return go;
         },
         /// What became of that, if they are just back: `connected`, `taken` by somebody else's memories, or `failed`.
