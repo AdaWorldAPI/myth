@@ -130,7 +130,7 @@ function move(draw) {
         last = time;
         met ||= Boolean(scores);
         // Who talks, reads a question here or answers one looks away from the face, but not from the page.
-        const busy = !lesson.hidden || talk.classList.contains('on') || says.busy();
+        const busy = !lesson.hidden || talk.classList.contains('on') || talk.matches(':has(input:focus)') || says.busy();
         alone = !met || (scores && (busy || scores.gaze !== AWAY)) ? 0 : alone + ms;
         canvas.dataset.shows = draw(now.slice(0, -3), now.slice(-3), ms, alone < PATIENCE_MS, { own: Boolean(own), flush: own?.flush, rests: own?.rests && !mouth, speaks: Boolean(mouth) });
         requestAnimationFrame(frame);
@@ -620,8 +620,11 @@ if (responder) {
 }
 
 /// Talking: a responder with ears hears it by itself, see `ears.js`. For any other, what the person
-/// says is written down here, in the page, and only the text goes there.
-const [mouth, words] = [talk.querySelector('button'), talk.querySelector('p')];
+/// says is written down here, in the page, and only the text goes there. Who would rather write does that, with or
+/// without talking, and is answered in the same way.
+const [mouth, words, writes] = [talk.querySelector('button'), talk.querySelector('p'), talk.querySelector('input')];
+/// Who wrote nothing for so long is not about to say something any more.
+const WRITES_MS = 5000;
 const DOES = { off: '', loading: 'One moment, I am getting my ears…', listening: 'I am listening.', speaking: 'I hear you…', writing: 'I hear you…', lost: 'The connection is gone. I am looking for it…' };
 if (responder) {
     const here = await present();
@@ -630,6 +633,13 @@ if (responder) {
         const text = [...last, does].filter(Boolean).join('\n');
         if (words.textContent !== text) words.textContent = text;
     };
+    const tells = (text) => {
+        last = [`You: ${responder.lock().is === 1 ? '…' : text}`]; // it may be their word
+        const went = responder.tells(text);
+        if (!went) last.push('The connection is gone, so I did not get it.');
+        show();
+        return went;
+    };
     const hearing = ears((how) => {
         if (!responder.listensItself()) responder.speaks(how === 'speaking');
         does = DOES[how] ?? how;
@@ -637,11 +647,7 @@ if (responder) {
         mouth.textContent = on ? 'Stop' : 'Talk';
         talk.classList.toggle('on', on);
         show();
-    }, (text) => {
-        last = [`You: ${text}`];
-        if (!responder.tells(text)) last.push('The connection is gone, so I did not get it.');
-        show();
-    }, () => says.busy(), () => (responder.listensItself() ? responder : null));
+    }, tells, () => says.busy(), () => (responder.listensItself() ? responder : null));
     understood = (what) => {
         if (!on) return;
         if (typeof what === 'string') last = [`You: ${what}`];
@@ -657,10 +663,28 @@ if (responder) {
         if (on) hearing.start();
         else hearing.stop();
     });
+    // Who writes is listened to like who speaks, so nobody begins to talk meanwhile.
+    let pause = 0;
+    const writing = (is) => {
+        clearTimeout(pause);
+        if (is) pause = setTimeout(writing, WRITES_MS, false);
+        responder.speaks(is);
+    };
+    writes.addEventListener('input', () => writing(Boolean(writes.value.trim())));
+    writes.addEventListener('blur', () => writing(false));
+    writes.form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = writes.value.trim();
+        if (!text) return;
+        writing(false);
+        if (tells(text)) writes.value = '';
+    });
     // Nobody listens in a page that is not looked at.
     document.addEventListener('visibilitychange', () => { if (on && document.visibilityState !== 'visible') hearing.stop(); });
     setInterval(() => {
-        talk.hidden = !(responder.listensItself() || (here && responder.listens())) && !on;
+        mouth.hidden = !(responder.listensItself() || (here && responder.listens())) && !on;
+        writes.hidden = !responder.listens() && document.activeElement !== writes;
+        talk.hidden = mouth.hidden && writes.hidden;
     }, 200);
 }
 

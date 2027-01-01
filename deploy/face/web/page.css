@@ -280,14 +280,28 @@ a.fieldview-action {
     display: none;
 }
 
-/* Talking to a responder: beside what the page asks for, at the top of the face. */
-#talk {
+/* Talking and playing, one below the other however long the words are: beside what the page asks for, at the top of
+   the face. A tap between them goes to the face. */
+#with {
     position: fixed;
     inset: calc(0.75rem + env(safe-area-inset-top)) auto auto calc(0.75rem + env(safe-area-inset-left));
     max-width: min(20rem, 55%);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+    pointer-events: none;
+}
+
+#with > * {
+    pointer-events: auto;
+}
+
+#talk {
     box-sizing: border-box;
     padding: 0.5rem 0.75rem;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
     font-size: 0.875rem;
@@ -299,18 +313,23 @@ a.fieldview-action {
 }
 
 #talk p {
+    flex: 1;
+    min-width: 8rem;
     margin: 0;
+    overflow-wrap: anywhere;
     white-space: pre-line;
 }
 
-#talk[hidden], #talk p:empty {
+#talk form {
+    flex: 1 1 100%;
+    margin: 0;
+}
+
+#talk[hidden], #talk [hidden], #talk p:empty {
     display: none;
 }
 
-/* The game: below the words. */
 #game {
-    position: fixed;
-    inset: calc(4rem + env(safe-area-inset-top)) auto auto calc(0.75rem + env(safe-area-inset-left));
     box-sizing: border-box;
     padding: 0.5rem 0.75rem;
     display: flex;
@@ -358,7 +377,7 @@ a.fieldview-action {
     text-align: left;
 }
 
-#learn input {
+#learn input, #talk input {
     box-sizing: border-box;
     width: 100%;
     margin-top: 0.25rem;
@@ -369,6 +388,10 @@ a.fieldview-action {
     color: inherit;
     font: inherit;
     font-size: 1rem; /* a smaller one makes a phone zoom in */
+}
+
+#talk input {
+    margin: 0;
 }
 
 #learn progress {
@@ -424,16 +447,18 @@ a.fieldview-action {
     }
 
     /* At the top of the camera picture, so that it never lies over the other face. */
+    #with {
+        inset: calc(55% + 0.5rem) calc(0.5rem + env(safe-area-inset-right)) auto calc(0.5rem + env(safe-area-inset-left));
+        max-width: none;
+    }
+
     #talk {
-        inset: calc(55% + 0.5rem) auto auto calc(0.5rem + env(safe-area-inset-left));
-        max-width: 92%;
         padding: 0.25rem 0.5rem;
         font-size: 0.75rem;
     }
 
-    /* Below the words, as tall as a button for a finger. */
     #game {
-        inset: calc(55% + 4.25rem) calc(0.5rem + env(safe-area-inset-right)) auto auto;
+        align-self: flex-end;
         padding: 0.25rem 0.5rem;
         font-size: 0.75rem;
     }

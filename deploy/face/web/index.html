@@ -37,8 +37,13 @@
             <button type="button" class="fieldview-action" value="google" hidden>Google</button></div>
     </section>
     <button type="button" id="install" class="card fieldview-action" hidden>Install</button>
-    <section id="talk" class="card" hidden><button type="button" class="fieldview-action">Talk</button><p aria-live="polite"></p></section>
-    <section id="game" class="card" hidden><button type="button" class="fieldview-action">Play</button><p aria-live="polite"></p></section>
+    <div id="with">
+        <section id="talk" class="card" hidden>
+            <button type="button" class="fieldview-action">Talk</button><p aria-live="polite"></p>
+            <form><input type="text" aria-label="Write something" placeholder="Or write…" maxlength="500" autocomplete="off" enterkeyhint="send"></form>
+        </section>
+        <section id="game" class="card" hidden><button type="button" class="fieldview-action">Play</button><p aria-live="polite"></p></section>
+    </div>
     <aside id="memory" class="card" aria-label="Memory" hidden>
         <p class="state" id="saved" role="status"><i class="led"></i><span></span></p>
         <button type="button" class="fieldview-action" value="keep"></button>
