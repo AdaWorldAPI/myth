@@ -32,6 +32,34 @@ const responder = meet(document.body.dataset.responder, (line) => { document.get
 // A browser plays no sound before the first tap or key.
 if (responder) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
 
+/// The page as an app with a window and an icon of its own, where whoever serves it lays a manifest beside it, with a
+/// name and icons. The browser says when it can be installed; one that never does shows no button.
+const ABOUT = './app/manifest.json';
+fetch(ABOUT).then((r) => (r.ok ? r.json() : null)).then((app) => {
+    if (!app) return;
+    document.title = app.name;
+    for (const [rel, href] of [['manifest', ABOUT], ['icon', app.icons[0].src], ['apple-touch-icon', app.icons[0].src]]) {
+        document.querySelector(`link[rel="${rel}"]`)?.remove();
+        document.head.append(Object.assign(document.createElement('link'), { rel, href }));
+    }
+}).catch(() => {}); // then it is a page and no app
+const install = document.getElementById('install');
+let offer = null;
+addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    offer = e;
+    install.hidden = false;
+});
+install.addEventListener('click', () => {
+    install.hidden = true;
+    offer?.prompt();
+    offer = null;
+});
+addEventListener('appinstalled', () => {
+    install.hidden = true;
+    responder?.installed();
+});
+
 /// What of the traits is the mouth, and what the lids.
 const [LIPS, LIDS] = [PARTS.mouth.by, [3, 4, 5, 6]].map((all) => new Set(all));
 /// What the head reads as upright on the photographs themselves.
@@ -250,7 +278,7 @@ link.addEventListener('click', unlink);
 /// A page cannot save a bookmark by itself. So the link is where the browser takes it from: in the address, and
 /// copied as well. A long tap on it gives the browser's own menu.
 const mark = document.getElementById('bookmark');
-const HOW = 'It is in the address bar now, and copied: save this page as a bookmark.';
+const HOW = matchMedia('(display-mode: standalone)').matches ? 'It is copied: paste it into the address bar of a browser and save it there as a bookmark.' : 'It is in the address bar now, and copied: save this page as a bookmark.';
 const plain = location.href;
 const give = () => {
     history.replaceState(null, '', responder.bookmark());
