@@ -39,6 +39,9 @@
 // more (0), as from the start. The answer is 13, 1 or 0 and the number of the visit there as u16. It
 // ends with the connection and is never asked for again by itself.
 //
+// Four bytes that begin with 16 say that the page is in the background (1), so that nothing is known of the person, or there
+// again (0). That is something else than an empty message: then the camera looks and sees nobody.
+//
 // What is stored of a person may be locked with a word of theirs. Then a responder says so as 15, how it is (0 there is no
 // word, 1 locked, 2 open, 3 that word was not taken), how many tries are left and for how many tens of minutes none is
 // taken. Until the word came it treats them as a stranger. A JSON object with a ticket says that it was right; the
@@ -158,6 +161,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     // visit for another program, 0 while it is not shared.
     let [saved, less, shared] = [null, false, 0];
     // How it is with the lock, and what shows that the word was given to this page.
+    let hidden = false; // whether the page is in the background
     let [lock, ticket] = [{ is: null, tries: 0, wait: 0 }, null];
     // Whose chats share what is stored, null while nobody can say; and who waits for a grant.
     let [chats, granted] = [null, null];
@@ -200,6 +204,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             if (joined) tellGame();
             if (plays) tell(9, true);
             if (talk) tell(10, true);
+            if (hidden) tell(16, true);
         };
         socket.onmessage = ({ data }) => {
             if (data === '') {
@@ -469,8 +474,14 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             deleting = true;
             socket.send(new Uint8Array(1));
         },
+        /// The page goes into the background, or is there again. Until then nobody knows what the person does.
+        hides(on) {
+            hidden = on;
+            sent = undefined;
+            if (ready()) tell(16, on);
+        },
         sees(scores) {
-            if (scores === sent || !ready()) return;
+            if (hidden || scores === sent || !ready()) return;
             sent = scores;
             if (!scores) return socket.send(new ArrayBuffer(0));
             names = Object.keys(scores).slice(0, CHANNELS);

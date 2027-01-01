@@ -833,6 +833,65 @@ mod web {
         }
     }
 
+    async fn sleep_ms(ms: i32) {
+        let promise = js_sys::Promise::new(&mut |resolve, _| {
+            if let Some(w) = web_sys::window() {
+                let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+            }
+        });
+        let _ = JsFuture::from(promise).await;
+    }
+
+    /// Somebody is back on the page. A phone stops the camera while another app is in front: the
+    /// picture goes on, and if none comes within `STUCK_MS` the camera is opened anew. Another app may
+    /// take a moment to let go of it, so that is tried a few times.
+    async fn return_to_camera(shared: SharedRef) {
+        const STUCK_MS: i32 = 1_500;
+        let before = shared.borrow().camera.as_ref().map(|camera| {
+            camera.resume();
+            camera.progress()
+        });
+        // Without one it is being opened just now, or never was.
+        let Some(before) = before else { return };
+        sleep_ms(STUCK_MS).await;
+        if document().is_none_or(|d| d.hidden()) {
+            return;
+        }
+        {
+            let mut s = shared.borrow_mut();
+            let fine = |c: &BrowserCamera| c.is_live() && c.progress() != before;
+            if s.camera.as_ref().is_none_or(fine) {
+                return;
+            }
+            // Dropped first: a phone gives a camera to one at a time.
+            s.camera = None;
+        }
+        for wait in [0, 1_000, 3_000] {
+            sleep_ms(wait).await;
+            open_camera(shared.clone()).await;
+            if shared.borrow().camera.is_some() {
+                return;
+            }
+        }
+    }
+
+    fn install_return(shared: &SharedRef) {
+        let shared = shared.clone();
+        let on_change = Closure::<dyn FnMut()>::new(move || {
+            if document().is_some_and(|d| !d.hidden()) {
+                spawn_local(return_to_camera(shared.clone()));
+            }
+        });
+        if let Some(document) = document() {
+            let _ = document.add_event_listener_with_callback(
+                "visibilitychange",
+                on_change.as_ref().unchecked_ref(),
+            );
+        }
+        // The page listens for its whole life.
+        on_change.forget();
+    }
+
     /// Hand the model files to the worker (now, or once it is ready).
     fn offer_models(shared: &SharedRef, worker: &web_sys::Worker, files: Vec<(String, Vec<u8>)>) {
         let ready = shared.borrow().worker_ready;
@@ -1433,6 +1492,7 @@ mod web {
                 s.models_line = "waiting".into();
             });
             spawn_local(open_camera(shared.clone()));
+            install_return(&shared);
             let worker = match start_worker(&shared) {
                 Ok(worker) => {
                     if let Some(base) = query("models") {
