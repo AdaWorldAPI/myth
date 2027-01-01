@@ -53,7 +53,8 @@ mod server {
     const PAGE: &str = include_str!("../web/index.html");
 
     /// Without these the page cannot work.
-    const NEEDED: [&str; 30] = [
+    const NEEDED: [&str; 31] = [
+        "chats.js",
         "ears.js",
         "ears-tap.js",
         "ears-worker.js",

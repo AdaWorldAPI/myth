@@ -45,6 +45,9 @@
 // connection ends, and the next one is open with the ticket as one more subprotocol. It is never stored, so the
 // page asks again when it is loaded again. What the page sends for it are texts that begin with the sign 1.
 //
+// An object with `chats` has the names of the clients that may share what is stored, and with `at` from where one can sign
+// in, see `chats.js`; without it there is no such thing there. `grant` is the answer to who wants to allow one more.
+//
 // Sayings are stored between two visits only if the person wants it. Then this
 // page makes up a code, keeps it in this browser and sends it along as another
 // subprotocol. One byte asks to delete everything; an empty text says it is done.
@@ -136,6 +139,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     let [saved, less, shared] = [null, false, 0];
     // How it is with the lock, and what shows that the word was given to this page.
     let [lock, ticket] = [{ is: null, tries: 0, wait: 0 }, null];
+    // Whose chats share what is stored, null while nobody can say; and who waits for a grant.
+    let [chats, granted] = [null, null];
     try {
         mine = localStorage.getItem(PLACE) ?? localStorage.getItem(places()[0] ?? PLACE);
         talk = Boolean(mine) && localStorage.getItem(TALK) === EVERYTHING;
@@ -184,7 +189,14 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             }
             if (data[0] === '"') return answered(JSON.parse(data));
             if (data[0] === '{') {
-                ticket = JSON.parse(data).ticket ?? ticket;
+                const is = JSON.parse(data);
+                if (is.chats) chats = { names: is.chats, at: is.at ?? [] };
+                if ('grant' in is) {
+                    granted?.(is.grant);
+                    granted = null;
+                }
+                if (!is.ticket) return;
+                ticket = is.ticket;
                 if (lock.is === 1) wait = 0; // it ends now, and the next one is open
                 return;
             }
@@ -222,7 +234,9 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             if (deleting) news(false);
             [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
             [game, moment, plan, own, speaking] = [0, null, null, null, false];
-            [saved, shared, lock] = [null, 0, { is: null, tries: 0, wait: 0 }];
+            [saved, shared, lock, chats] = [null, 0, { is: null, tries: 0, wait: 0 }, null];
+            granted?.(null);
+            granted = null;
             setTimeout(open, wait);
         };
     };
@@ -358,6 +372,17 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         share(on) { if (ready()) tell(13, on); },
         /// The number of this visit for it, -1 if it has none, 0 while nobody may look.
         shared: () => shared,
+        /// Whose chats share what is stored, `{ names, at }`; null where there is no such thing or nobody can say.
+        chats: () => chats,
+        /// One more may, that signs in at this address. Gives the grant, or null.
+        allows(at) {
+            granted?.(null);
+            if (!ready() || !chats) return Promise.resolve(null);
+            socket.send(`\u0001chat\n${at}`);
+            return new Promise((done) => { granted = done; });
+        },
+        /// None of them may any more.
+        endsChats() { if (ready() && chats) socket.send('\u0001chats off'); },
         /// This feeling is behind the face from now on; 0 for nothing more said.
         says(feeling) {
             if (ready()) socket.send(new Int16Array([feeling]));

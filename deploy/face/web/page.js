@@ -6,6 +6,7 @@ import startPanel, { Panel } from './panel/face_page.js';
 import { meet } from './responder.js';
 import { gapNow, glide, longEnough, PARTS, PATIENCE_MS, picture, traits } from './picture.js';
 import { ears, present } from './ears.js';
+import { back, brought, list, missing } from './chats.js';
 import { speaking, voice } from './voice.js';
 import { drawn, learn, lids, onPhotos, own, READY_MS, recall, remember, share, STEPS } from './own.js';
 
@@ -28,6 +29,8 @@ let heard = () => {}; // until there is something to show it in
 let answered = () => {};
 let understood = () => {};
 const says = voice(() => responder?.hears());
+/// What somebody's chat asks for, before the address is read for anything else.
+let wish = brought();
 const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => says.play(sound), (what) => understood(what), { open: document.body.dataset.guest, asks: true });
 // A browser plays no sound before the first tap or key.
 if (responder) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
@@ -282,8 +285,8 @@ box.addEventListener('click', (e) => {
 });
 
 /// What is stored of the person, and only if they want that.
-const [keep, link, lets, latch] = ['keep', 'link', 'share', 'lock'].map((what) => memory.querySelector(`[value="${what}"]`));
-const [stored, looked] = ['saved', 'shared'].map((id) => document.getElementById(id));
+const [keep, link, lets, latch, linked] = ['keep', 'link', 'share', 'lock', 'chats'].map((what) => memory.querySelector(`[value="${what}"]`));
+const [stored, looked, chatting] = ['saved', 'shared', 'chats'].map((id) => document.getElementById(id));
 heard = (gone) => {
     if (gone === true) instead('Everything about you is deleted.', 'Good', null, rest);
     if (gone === false) instead('It could not be deleted now. Please try again in a moment.', 'Close', null, rest);
@@ -367,7 +370,7 @@ function told15() {
     if (!setting || (is !== 2 && is !== 3)) return;
     setting = false;
     if (is === 3) return sets('That did not work. ');
-    instead('From now on I ask you when you come back. I keep the word so that nobody can read it, me neither: if you forget it, all that is left is to have everything deleted.', 'Good', null, rest);
+    instead('From now on I ask you when you come back. I keep the word so that nobody can read it, me neither: if you forget it, all that is left is to have everything deleted.' + (responder.chats()?.names.length ? ' It does not stop the chats that share this memory: those you end with their own button.' : ''), 'Good', null, rest);
 }
 
 /// Who somebody wants to be in a browser that knows nobody. Nothing goes out before they have said so.
@@ -387,7 +390,7 @@ async function keeps(name) {
     } catch { /* they said no, and may use the link */ }
 }
 function welcome() {
-    instead('Hello. Who would you like to be here?', 'Sign up', 'Sign in', signUp, signIn);
+    instead(wish ? `Hello. ${wish.name} wants to share what I remember of you. Who are you?` : 'Hello. Who would you like to be here?', 'Sign up', 'Sign in', signUp, signIn);
     third.textContent = 'Anonymous';
     third.hidden = false;
 }
@@ -430,6 +433,45 @@ lets.addEventListener('click', () => {
     instead(`Shall another program be allowed to look on? Until you go or stop it, who has the key for that at ${responder.host} can read how your face moves, what we say in this visit, also what we said before now, and how it is for me with you. Never a picture, and nothing from other visits.`, 'Allow it', 'No', () => { rest(); responder.share(true); });
 });
 
+/// Their chats elsewhere may share what is stored, until they end that here.
+const MAY = 'It can then look around in everything I remember of you: what we said, what it was about and how it was for me. It can tell me something for you, and delete nothing. What it reads there goes to whoever runs it. You can end that here at any time.';
+linked.addEventListener('click', () => {
+    const { names, at } = responder.chats() ?? { names: [], at: [] };
+    if (names.length) return instead(`${list(names)} can look around in what I remember of you. Shall I end that, for all of them? What they told me stays.`, 'End it', 'Leave it', () => { rest(); responder.endsChats(); });
+    instead(`Shall your chats with Claude or ChatGPT know what I remember of you? Add a connector there with the address ${at[0]}/mcp and sign in. You then come back to this page, and I ask you once more.`, 'Good', null, rest);
+});
+
+/// One of them wants it now.
+function wishes() {
+    let [before, since] = [null, 0];
+    const over = () => { clearInterval(waits); wish = null; };
+    const leaves = (grant) => { const to = back(wish, grant); over(); location.assign(to); };
+    const waits = setInterval(() => {
+        const now = missing(responder, wish);
+        since = now === 'wait' ? since + 1 : 0;
+        if (since === 40) instead(`${wish.name} wants to share what I remember of you, but I cannot open that just now. Is this page open twice?`, 'Close', null, () => { over(); rest(); });
+        if (now === 'wait' || now === before) return;
+        before = now;
+        if (now === 'choice') return;
+        if (now === 'key') {
+            instead(`${wish.name} wants to share what I remember of you, but in this browser I do not know you. Open my page here with the link you have for it, let me remember you, and then sign in again.`, 'Close', null, rest);
+            return over();
+        }
+        if (now === 'who') return instead(`${wish.name} wants to share what I remember of you, but I do not know you here. Shall I remember you from now on? ${responder.host} then stores ${STORES} If I know you already, close this, sign in here and begin again there.`, 'Remember me', 'No', yes, () => { over(); rest(); });
+        if (now === 'lock') return answers();
+        if (now === 'no') {
+            instead(`Somebody at ${wish.at} wants to share what I remember of you. I do not know that address, so I tell it nothing.`, 'Good', null, rest);
+            return over();
+        }
+        instead(`${wish.name} wants to share what I remember of you, for the chats you have there. ${MAY}`, 'Allow it', 'No', async () => {
+            const grant = await responder.allows(wish.at);
+            if (grant) return leaves(grant);
+            before = null; // not this time: ask again
+        }, () => leaves(null));
+    }, 250);
+}
+if (wish) wishes();
+
 /// What is so at this moment, and not what somebody chose.
 function told() {
     const [known, saved, looks] = [responder.known(), responder.saved(), responder.shared()];
@@ -447,6 +489,7 @@ function told() {
         looks,
         on: !looks ? 'Nobody looks on.' : `Another program may look on${looks > 0 ? `: visit ${looks}` : ''}.`,
         share: looks ? 'Stop' : 'Share',
+        names: known && !locked && responder.chats()?.at.length ? responder.chats().names : null,
     };
 }
 if (responder) {
@@ -458,11 +501,14 @@ if (responder) {
         stored.classList.toggle('locked', now.locked);
         told15();
         looked.classList.toggle('shared', Boolean(now.looks));
+        chatting.hidden = !now.names;
+        chatting.classList.toggle('shared', Boolean(now.names?.length));
+        put(chatting.lastElementChild, now.names?.length ? `Your chats share this memory: ${list(now.names)}.` : 'None of your chats shares this memory.');
         mark.hidden = !now.saved;
         if (now.saved && mark.href !== responder.bookmark()) mark.href = responder.bookmark();
         put(stored.lastElementChild, now.text);
         put(looked.lastElementChild, now.on);
-        for (const [button, name] of [[keep, now.keep], [latch, now.latch], [link, now.link], [lets, now.share]]) {
+        for (const [button, name] of [[keep, now.keep], [latch, now.latch], [link, now.link], [lets, now.share], [linked, !now.names ? '' : now.names.length ? 'End' : 'Connect']]) {
             button.hidden = !name;
             put(button, name);
         }
@@ -553,7 +599,7 @@ for (const place of [box, lesson, memory, talk, game]) place.addEventListener('p
 // The first time, offer it as soon as there is a face.
 if (!known) {
     const offer = setInterval(() => {
-        if (!window.__mythFaceScores) return;
+        if (!window.__mythFaceScores || wish) return;
         clearInterval(offer);
         if (!course) say('Every face is different. Shall I learn yours? It takes a minute and stays in this browser.', 'Learn my face', 'Not now');
     }, 500);

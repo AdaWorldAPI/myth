@@ -146,8 +146,8 @@ h1 {
     margin: 0;
 }
 
-/* Each of both begins a line. */
-#memory #shared {
+/* Each of them begins a line. */
+#memory #shared, #memory #chats {
     flex-basis: calc(100% - 5.5rem);
 }
 
