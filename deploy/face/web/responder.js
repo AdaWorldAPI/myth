@@ -52,8 +52,9 @@
 // An object with `chats` has the names of the clients that may share what is stored, and with `at` from where one can sign
 // in, see `chats.js`; without it there is no such thing there. `grant` is the answer to who wants to allow one more.
 //
-// An object with `guesses` has what it supposes about the person without having been told, `{ at, text, from, so }` each: the
-// words of theirs it has that from, and whether they said that it is so, null if nothing. They may have one taken out:
+// An object with `guesses` has what it supposes about the person without having been told, `{ at, text, from, face, so }` each: the
+// words of theirs it has that from, null if it is their face that can answer it, which `face` says, and whether they said
+// that it is so, null if nothing. They may have one taken out:
 // after the sign 1 `guess off` and its `at`. The next such object with `gone` says whether that worked.
 //
 // Sayings are stored between two visits only if the person wants it. Then this
@@ -418,7 +419,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         },
         /// None of them may any more.
         endsChats() { if (ready() && chats) socket.send('\u0001chats off'); },
-        /// What is guessed about the person, `{ at, text, from, so }` each; null where there is no such thing or nobody can say.
+        /// What is guessed about the person, `{ at, text, from, face, so }` each; null where there is no such thing or nobody can say.
         guesses: () => guesses,
         /// The one there is to be taken out. Gives whether it is gone.
         drops(at) {

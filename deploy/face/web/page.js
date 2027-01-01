@@ -315,15 +315,15 @@ keep.addEventListener('click', () => {
 });
 
 /// What she guesses about the person, with a button for each that takes it out.
-const SUPPOSED = 'You never told me this, I only guess it from what you said. If one is wrong, tell me: then I do not think it again. If you delete one, it is gone, and one day I might guess it anew.';
+const SUPPOSED = 'You never told me this, I only guess it from what you said or how your face moved. If one is wrong, tell me: then I do not think it again. If you delete one, it is gone, and one day I might guess it anew.';
 function supposes(text) {
     const all = responder.guesses() ?? [];
     instead(text ?? (all.length ? SUPPOSED : 'I guess nothing about you.'), 'Close', null, rest);
-    supposed.replaceChildren(...all.map(({ at, text, from, so }) => {
+    supposed.replaceChildren(...all.map(({ at, text, from, face, so }) => {
         const [item, what, why, off] = ['li', 'span', 'small', 'button'].map((tag) => document.createElement(tag));
         what.textContent = text;
         const said = so === true ? 'You said that it is so.' : so === false ? 'You said that it is not so.' : '';
-        why.textContent = [from && `From: \u201c${from}\u201d`, said].filter(Boolean).join(' ');
+        why.textContent = [from ? `From: \u201c${from}\u201d` : face && 'Your smile can show whether it is so.', said].filter(Boolean).join(' ');
         [off.type, off.className, off.textContent, off.ariaLabel] = ['button', 'fieldview-action', 'Delete', `Delete: ${text}`];
         off.addEventListener('click', async () => {
             const mine = course;
