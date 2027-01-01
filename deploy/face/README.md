@@ -37,6 +37,10 @@ Everything runs in the visitor's browser; the server hands out files.
   the address bar that brings them back in any browser; who they are stands behind the
   `#`, which no browser sends, and is out of the address again once it is read. "Share" lets another program look at this one visit,
   if the responder offers that; it is never on by itself and ends with the connection.
+- `web/chats.js`: somebody's chats elsewhere, with Claude or ChatGPT, may share what the
+  responder stored of them, if it offers that. They sign in there and are sent here with
+  the question in the fragment of the address; the person allows it or not, while what
+  is stored is open, and can end it in the same place. It is off until then.
 - `web/voice.js` plays what the responder says, if it sends sound, and moves the
   lips with it. A browser plays sound only after the first tap. Test:
   `node --test deploy/face/web/voice.test.mjs`.
