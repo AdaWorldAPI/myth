@@ -71,6 +71,12 @@ A link that is open to everybody, on a page or in a game, is the address with
 `#guest=<key>`. The responder knows each such key and where its link is. Who has a key of
 their own and follows one keeps theirs; the plain address is as before.
 
+In a browser that knows nobody the page asks first: sign up, sign in or stay anonymous.
+Nothing goes to the responder before that. Signing up makes a login that the browser keeps
+as it keeps others, so signing in elsewhere is one tap where the passwords are synchronised.
+The name stays in the browser. `RESPONDER_GUEST` is the key for whoever opens the plain
+address; everybody can read it in the page. Without it the plain address only mirrors.
+
 To have the page as an app with a name and an icon of its own, lay a web app manifest at
 `/srv/app/manifest.json` and its icons beside it. Then the page offers "Install" at the
 top, in browsers that can. Its `start_url` is the plain address: the page keeps its key

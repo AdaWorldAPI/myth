@@ -388,3 +388,42 @@ test('a link for guests lets a stranger in, and takes nothing from who has a key
     page({}, 'guest', 'short');
     assert.equal(meet('wss://service.example/face', () => {}), null);
 });
+
+test('a new browser connects to nobody before somebody has said who they want to be', () => {
+    const everybody = 'the-key-that-everybody-has';
+    const comes = (stored = {}, tab = {}, hash = '') => {
+        page({}, 'x', 'y');
+        globalThis.location = { ...location, hash };
+        const before = page(stored, 'x', 'y', tab); // sets up what is stored, and is no key
+        globalThis.location = { ...location, hash };
+        const says = [];
+        before.lines.length = 0;
+        const responder = meet('wss://service.example/face', (line) => says.push(line), () => {}, () => {}, null, () => {}, { open: everybody, asks: true });
+        return { responder, lines: before.lines, stored, tab, says };
+    };
+    const signed = comes();
+    assert.ok(signed.responder.waits() && !signed.lines.length && signed.says[0].includes('nothing else goes anywhere'));
+    signed.responder.sees(seen);
+    signed.responder.keep();
+    const mine = signed.stored[PLACE];
+    assert.deepEqual([signed.lines[0].protocols, signed.responder.waits()], [['face', everybody, mine], false]);
+    // The same browser the next time, and another one with the login.
+    assert.equal(comes({ ...signed.stored }).lines.length, 1);
+    const other = comes();
+    for (const none of ['', 'nonsense', `${everybody}.short.2`]) assert.ok(!other.responder.signsIn(none));
+    assert.ok(!other.lines.length && other.responder.signsIn(signed.responder.login()));
+    assert.deepEqual([other.lines[0].protocols[2], other.responder.talked()], [mine, true]);
+    // A friend comes back as one, whatever address they sign in at; and with the link, too.
+    const friend = page({ [PLACE]: 'f'.repeat(32), 'face-page.talk.1': '2' });
+    const [login, link] = [friend.responder.login(), friend.responder.bookmark()];
+    for (const line of [login, link]) {
+        const at = comes();
+        assert.ok(at.responder.signsIn(line));
+        assert.deepEqual(at.lines[0].protocols, ['face', KEY, 'f'.repeat(32)]);
+    }
+    // Anonymous is until the tab is closed, and nothing is kept in the browser.
+    const nobody = comes();
+    nobody.responder.anonymous();
+    assert.deepEqual([nobody.lines[0].protocols, nobody.stored], [['face', everybody], {}]);
+    assert.ok(!comes({}, nobody.tab).responder.waits() && comes().responder.waits());
+});

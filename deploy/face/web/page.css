@@ -147,11 +147,11 @@ h1 {
 }
 
 /* Each of both begins a line. */
-#memory #shared, #memory .locked {
+#memory #shared {
     flex-basis: calc(100% - 5.5rem);
 }
 
-#memory .locked {
+#memory #saved {
     flex-basis: 100%;
 }
 
@@ -374,6 +374,10 @@ a.fieldview-action {
 #learn progress {
     width: 100%;
     accent-color: var(--accent);
+}
+
+#learn form {
+    margin: 0;
 }
 
 #learn[hidden], #learn [hidden] {

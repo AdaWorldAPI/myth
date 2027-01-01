@@ -6,6 +6,8 @@
 //! `PORT` is the port (8080 without it), `SERVE_DIR` the folder (`/srv`).
 //! `RESPONDER_URL` is a `wss://` address that computes the drawn face, see
 //! `web/responder.js`; without it there is none and the page mirrors.
+//! `RESPONDER_GUEST` is the key for whoever brings none, which everybody can read in the
+//! page; without it the page only mirrors for them.
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
@@ -26,7 +28,8 @@ async fn main() {
         .unwrap_or_else(|e| panic!("bind {address}: {e}"));
     eprintln!("face page on {address}, serving {dir}");
     let responder = std::env::var("RESPONDER_URL").unwrap_or_default();
-    let site = server::app(dir.into(), &responder).unwrap_or_else(|e| panic!("{e}"));
+    let guest = std::env::var("RESPONDER_GUEST").unwrap_or_default();
+    let site = server::app(dir.into(), &responder, &guest).unwrap_or_else(|e| panic!("{e}"));
     axum::serve(listener, site).await.expect("server");
 }
 
@@ -111,10 +114,14 @@ mod server {
     /// The site, with the address of a responder or none.
     ///
     /// # Errors
-    /// The address is no plain `wss://` one.
-    pub fn app(dir: PathBuf, responder: &str) -> Result<Router, String> {
+    /// The address is no plain `wss://` one, or the key for everybody is none.
+    pub fn app(dir: PathBuf, responder: &str, guest: &str) -> Result<Router, String> {
         if !responder.is_empty() && !plain_address(responder) {
             return Err("RESPONDER_URL is no plain wss:// address".into());
+        }
+        let in_a_key = |b: u8| b.is_ascii_alphanumeric() || b"-_".contains(&b);
+        if !guest.is_empty() && !(guest.len() >= 24 && guest.bytes().all(in_a_key)) {
+            return Err("RESPONDER_GUEST is no key".into());
         }
         let empty = face_page::Surface::default()
             .show(&[0.0; face_page::FIELDS.len()])
@@ -122,7 +129,8 @@ mod server {
         let page = PAGE
             .replace("{theme}", THEME)
             .replace("{surface}", &empty)
-            .replace("{responder}", responder);
+            .replace("{responder}", responder)
+            .replace("{guest}", guest);
         // Camera and microphone are for this page alone, and nothing is fetched
         // from or sent to another host.
         let policy = format!(
@@ -209,7 +217,7 @@ mod server {
 
         #[tokio::test]
         async fn the_root_leads_to_the_head_and_the_page_carries_the_surface() {
-            let app = app(folder("root"), "").unwrap();
+            let app = app(folder("root"), "", "").unwrap();
             for uri in ["/", "/?models=/models&view=head"] {
                 let r = ask(&app, uri).await;
                 assert_eq!(r.status(), StatusCode::TEMPORARY_REDIRECT);
@@ -222,7 +230,7 @@ mod server {
 
         #[tokio::test]
         async fn only_what_is_there_is_served_and_only_to_this_page() {
-            let app = app(folder("files"), "").unwrap();
+            let app = app(folder("files"), "", "").unwrap();
             let r = ask(&app, "/pkg/face_landmarker_witness_bg.wasm").await;
             assert_eq!(r.headers()[header::CONTENT_TYPE], "application/wasm");
             let policy = r.headers()["permissions-policy"].to_str().unwrap();
@@ -240,13 +248,18 @@ mod server {
         #[tokio::test]
         async fn a_responder_is_an_address_and_nothing_else() {
             let url = "wss://responder.example.org/face";
-            let r = ask(&app(folder("responder"), url).unwrap(), START).await;
+            let key = "a-key-that-everybody-has";
+            let r = ask(&app(folder("responder"), url, key).unwrap(), START).await;
             let policy = r.headers()[header::CONTENT_SECURITY_POLICY]
                 .to_str()
                 .unwrap();
             assert!(policy.contains(&format!("connect-src 'self' {url};")));
-            assert!(text(r).await.contains(&format!("data-responder=\"{url}\"")));
-            let r = ask(&app(folder("alone"), "").unwrap(), START).await;
+            let page = text(r).await;
+            assert!(page.contains(&format!("data-responder=\"{url}\" data-guest=\"{key}\"")));
+            for bad in ["short", "a-key-with-a-\"quote\"-in-it"] {
+                assert!(app(folder("bad"), url, bad).is_err(), "{bad}");
+            }
+            let r = ask(&app(folder("alone"), "", "").unwrap(), START).await;
             assert!(text(r).await.contains("data-responder=\"\""));
             for bad in [
                 "https://x.example",
@@ -255,14 +268,14 @@ mod server {
                 "wss://x\"><b>",
                 "ws://x",
             ] {
-                assert!(app(folder("bad"), bad).is_err(), "{bad}");
+                assert!(app(folder("bad"), bad, "").is_err(), "{bad}");
             }
         }
 
         #[tokio::test]
         async fn health_fails_when_a_model_is_gone() {
             let dir = folder("health");
-            let app = app(dir.clone(), "").unwrap();
+            let app = app(dir.clone(), "", "").unwrap();
             assert_eq!(ask(&app, "/health").await.status(), StatusCode::OK);
             std::fs::remove_file(dir.join("models/face_blendshapes.tflite")).unwrap();
             let r = ask(&app, "/health").await;
