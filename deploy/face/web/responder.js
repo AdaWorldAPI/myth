@@ -40,7 +40,8 @@
 // ends with the connection and is never asked for again by itself.
 //
 // Four bytes that begin with 16 say that the page is in the background (1), so that nothing is known of the person, or there
-// again (0). That is something else than an empty message: then the camera looks and sees nobody.
+// again (0). That is something else than an empty message: then the camera looks and sees nobody. 17, 1 and two zeros say that
+// the person's face was learned anew here: how far it usually goes has to be found out again, and nothing else is forgotten.
 //
 // What is stored of a person may be locked with a word of theirs. Then a responder says so as 15, how it is (0 there is no
 // word, 1 locked, 2 open, 3 that word was not taken), how many tries are left and for how many tens of minutes none is
@@ -480,6 +481,9 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             sent = undefined;
             if (ready()) tell(16, on);
         },
+        /// Their face was learned anew. What is stored about how far it usually goes, and whether it answers, was read
+        /// the old way.
+        learned() { if (ready()) tell(17, true); },
         sees(scores) {
             if (hidden || scores === sent || !ready()) return;
             sent = scores;

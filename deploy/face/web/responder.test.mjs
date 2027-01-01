@@ -519,6 +519,15 @@ test('who went to Google comes back as themselves, with the key they left with',
     }
 });
 
+test('a face that was learned anew is told, if somebody is there to hear it', () => {
+    const { responder, lines } = page();
+    lines.at(-1).sent.splice(0);
+    responder.learned();
+    assert.deepEqual(lines.at(-1).sent.map((m) => [...new Uint8Array(m.buffer ?? m)]), [[17, 1, 0, 0]]);
+    lines.at(-1).close();
+    assert.doesNotThrow(() => responder.learned());
+});
+
 test('a page in the background says so, and not that nobody is there', () => {
     const { responder, lines } = page();
     const out = () => lines.at(-1).sent.splice(0).map((m) => [...new Uint8Array(m.buffer ?? m)]).map((m) => (m.length > 4 ? 'a face' : m));

@@ -81,7 +81,7 @@ pub use display::{DisplayTransform, Rect};
 pub use frame_source::{
     FrameSource, FrameSourceError, SourceFrame, StillImage, StreamClock, rgba_to_rgb,
 };
-pub use gaze::Gaze;
+pub use gaze::{Gaze, Place};
 pub use overlay::{
     BlendshapeChannels, BlendshapeRow, FaceGraphics, FaceOverlay, Layer, LayerKind, OverlayBuilder,
     OverlayLayout, OverlayStyle, Quad, TrackingState, WitnessStatus,
