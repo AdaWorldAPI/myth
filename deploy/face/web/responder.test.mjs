@@ -539,6 +539,19 @@ test('who went to Google comes back as themselves, with the key they left with',
     }
 });
 
+test('whether it is close is what the service says, and can be changed from here', () => {
+    const { responder, lines } = page();
+    const line = lines.at(-1);
+    line.sent.splice(0);
+    responder.nears(false);
+    assert.deepEqual([responder.near(), line.sent], [null, []], 'there may be no such thing');
+    line.onmessage({ data: '{"near":true}' });
+    responder.nears(false);
+    assert.deepEqual([responder.near(), line.sent], [true, ['\u0001near off']]);
+    line.onmessage({ data: '{"near":false}' });
+    assert.equal(responder.near(), false);
+});
+
 test('a face that was learned anew is told, if somebody is there to hear it', () => {
     const { responder, lines } = page();
     lines.at(-1).sent.splice(0);
