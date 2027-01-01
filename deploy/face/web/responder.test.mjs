@@ -6,11 +6,13 @@ import { code, meet, named } from './responder.js';
 
 const KEY = 'abcdefghijklmnopqrstuvwx';
 const PLACE = 'face-page.responder.1';
+const KEPT = 'face-page.key';
 
 /// A page with a responder whose every connection is kept in `lines`.
-function page(stored = {}, name = 'responder', key = KEY) {
+function page(stored = {}, name = 'responder', key = KEY, tab = {}) {
     const lines = [];
-    globalThis.location = { hash: `#${name}=` + key };
+    globalThis.location = { hash: `#${name}=` + key, origin: 'https://face.example', pathname: '/', search: '?view=measure' };
+    globalThis.history = { replaceState: (_, __, to) => { location.hash = to; } };
     // As in a browser: the names of what is stored are the keys of the object.
     globalThis.localStorage = new Proxy(stored, {
         get: (all, name) => ({
@@ -19,6 +21,7 @@ function page(stored = {}, name = 'responder', key = KEY) {
             removeItem: (k) => { delete all[k]; },
         })[name],
     });
+    globalThis.sessionStorage = { getItem: (k) => tab[k] ?? null, setItem: (k, v) => { tab[k] = String(v); }, removeItem: (k) => { delete tab[k]; } };
     globalThis.WebSocket = class {
         static OPEN = 1;
         readyState = 1;
@@ -264,16 +267,34 @@ test('who agreed to the last 512 things is asked before everything is stored', (
     assert.deepEqual([...again.lines[0].sent[0]], [10, 1, 0, 0]);
 });
 
-test('a browser can forget who they are, and another one is told by the code', () => {
+test('a browser can forget who they are, and a bookmark brings them back in any', () => {
     const mine = 'y'.repeat(32);
     const { responder, lines, stored } = page({ [PLACE]: mine, 'face-page.talk.1': '2' });
-    assert.equal(responder.code(), mine);
+    const link = new URL(responder.bookmark());
+    assert.deepEqual([link.origin, link.search], ['https://face.example', '?view=measure']);
+    assert.ok(!(link.pathname + link.search).includes(mine) && link.hash.includes(mine), 'behind the #, so in no log');
     responder.unlink();
     assert.deepEqual([responder.known(), stored, lines[1].protocols, lines[0].sent], [false, {}, ['face', KEY], []], 'nothing is deleted there');
-    const other = page();
-    assert.ok(!other.responder.is('short') && !other.responder.known());
-    assert.ok(other.responder.is(mine) && other.responder.known());
-    assert.deepEqual([other.lines[1].protocols, other.stored[PLACE], other.responder.talked()], [['face', KEY, mine], mine, false]);
+    const comes = (stored, hash = link.hash, tab = {}) => page(stored, hash.slice(1, hash.indexOf('=')), hash.slice(hash.indexOf('=') + 1), tab);
+    const other = comes({});
+    assert.deepEqual([other.lines[0].protocols, other.stored], [['face', KEY, mine], { [PLACE]: mine, [KEPT]: KEY, 'face-page.talk.1': '2' }], 'with what they agreed to');
+    assert.equal(location.hash, `#key=${KEY}`, 'and it is out of the address again');
+    // Who had agreed to less has not agreed to more by it.
+    const less = page({ [PLACE]: mine, 'face-page.talk.1': '1' }).responder.bookmark();
+    assert.equal(comes({}, new URL(less).hash).responder.talked(), false);
+    // At somebody else's computer: that one stays known there.
+    const theirs = { [PLACE]: 'z'.repeat(32), 'face-page.talk.1': '2' };
+    const tab = {};
+    const guest = comes({ ...theirs }, link.hash, tab);
+    assert.deepEqual([guest.lines[0].protocols[2], guest.stored], [mine, theirs]);
+    const again = page({ ...theirs }, 'key', KEY, tab);
+    assert.deepEqual([again.lines[0].protocols[2], again.responder.talked()], [mine, true], 'the page was loaded again');
+    guest.lines[0].onmessage({ data: '' });
+    assert.deepEqual([guest.stored, tab], [theirs, {}]);
+    guest.responder.keep();
+    assert.deepEqual(guest.stored, theirs, 'whatever the guest does');
+    assert.equal(page({ ...theirs }).lines[0].protocols[2], theirs[PLACE], 'in another tab it is theirs');
+    assert.equal(comes({}, `#key=${KEY}&me=short`).responder.known(), false);
 });
 
 test('what a game gives along is no key', () => {
@@ -291,4 +312,20 @@ test('no name of the page is taken twice', () => {
     const names = [...lists, ...own].map((n) => n.trim()).filter(Boolean);
     assert.ok(names.includes('share') && names.includes('keep') && names.length > 40, String(names.length));
     assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
+});
+
+test('a browser that knows somebody needs no key in the address, and any other does', () => {
+    const bare = (stored) => { page(stored); globalThis.location = { ...location, hash: '' }; return meet('wss://service.example/face', () => {}); };
+    const { stored, responder } = page();
+    assert.equal(stored[KEPT], undefined, 'nobody asked for that');
+    responder.keep();
+    assert.equal(stored[KEPT], KEY);
+    const then = { ...stored };
+    responder.unlink();
+    assert.deepEqual(stored, {});
+    assert.equal(bare(then).known(), true);
+    assert.equal(bare({}), null);
+    // Who was known before this, too, from the next visit on.
+    const before = page({ [PLACE]: 'x'.repeat(32), 'face-page.talk.1': '1' });
+    assert.deepEqual([before.stored[KEPT], before.stored['face-page.talk.1']], [KEY, '1']);
 });

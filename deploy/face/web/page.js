@@ -242,12 +242,25 @@ keep.addEventListener('click', () => {
 const unlink = () => instead('Shall I forget everything about you, or shall only this browser forget who you are?', 'Delete everything', 'Only this browser', () => {
     instead('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); responder.forget(); });
 }, () => {
-    instead(`What I know stays, and only this code opens it:\n${responder.code()}\nWrite it down, or nobody can open it or have it deleted any more, you neither.`, 'I have it. Unlink', 'Cancel', () => { rest(); responder.unlink(); });
+    give();
+    instead(`What I know stays, and only your link opens it. ${HOW} Without it nobody can open what I know or have it deleted any more, you neither.`, 'I saved it. Unlink', 'Cancel', () => { rest(); hide(); responder.unlink(); }, () => { rest(); hide(); });
 });
-link.addEventListener('click', () => {
-    if (responder.known()) return unlink();
-    const given = prompt('The code you wrote down in another browser:')?.trim();
-    if (given && !responder.is(given)) instead('That is not a code of mine. It has 32 signs.', 'Close', null, rest);
+link.addEventListener('click', unlink);
+
+/// A page cannot save a bookmark by itself. So the link is where the browser takes it from: in the address, and
+/// copied as well. A long tap on it gives the browser's own menu.
+const mark = document.getElementById('bookmark');
+const HOW = 'It is in the address bar now, and copied: save this page as a bookmark.';
+const plain = location.href;
+const give = () => {
+    history.replaceState(null, '', responder.bookmark());
+    navigator.clipboard?.writeText(responder.bookmark()).catch(() => {}); // the address has it all the same
+};
+const hide = () => history.replaceState(null, '', plain);
+mark.addEventListener('click', (e) => {
+    e.preventDefault();
+    give();
+    instead(`Your link back to me. ${HOW} It opens what I know about you in any browser, so give it to nobody.`, 'I saved it', null, () => { rest(); hide(); });
 });
 
 /// Another program may look on, for this visit only and never by itself.
@@ -264,7 +277,7 @@ function told() {
         saved: known && saved === true,
         text: !known ? 'I do not know you, and save nothing.' : saved === null ? 'One moment…' : saved ? `Saved: ${what}.` : 'I cannot open what is saved. Is this page open twice?',
         keep: !known ? 'Remember me' : !responder.talked() && saved ? 'Store what we say' : '',
-        link: known ? 'Unlink' : 'I have a code',
+        link: known ? 'Unlink' : '',
         looks,
         on: !looks ? 'Nobody looks on.' : `Another program may look on${looks > 0 ? `: visit ${looks}` : ''}.`,
         share: looks ? 'Stop' : 'Share',
@@ -277,6 +290,8 @@ if (responder) {
         const now = told();
         stored.classList.toggle('saved', now.saved);
         looked.classList.toggle('shared', Boolean(now.looks));
+        mark.hidden = !now.saved;
+        if (now.saved && mark.href !== responder.bookmark()) mark.href = responder.bookmark();
         put(stored.lastElementChild, now.text);
         put(looked.lastElementChild, now.on);
         for (const [button, name] of [[keep, now.keep], [link, now.link], [lets, now.share]]) {
