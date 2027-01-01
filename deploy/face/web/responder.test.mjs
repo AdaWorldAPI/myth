@@ -329,3 +329,14 @@ test('a browser that knows somebody needs no key in the address, and any other d
     const before = page({ [PLACE]: 'x'.repeat(32), 'face-page.talk.1': '1' });
     assert.deepEqual([before.stored[KEPT], before.stored['face-page.talk.1']], [KEY, '1']);
 });
+
+test('the page as an app keeps its key, also when nobody is remembered any more', () => {
+    const { stored, responder } = page();
+    responder.installed();
+    responder.keep();
+    responder.unlink();
+    assert.deepEqual(stored, { [KEPT]: KEY, 'face-page.app': '1' });
+    page(stored);
+    globalThis.location = { ...location, hash: '' };
+    assert.equal(meet('wss://service.example/face', () => {}).known(), false, 'it opens, and knows nobody');
+});

@@ -253,6 +253,20 @@ a.fieldview-action {
     display: none;
 }
 
+/* The page as an app, offered at the top. */
+#install {
+    position: fixed;
+    inset: calc(0.75rem + env(safe-area-inset-top)) calc(0.75rem + env(safe-area-inset-right)) auto auto;
+    margin: 0;
+    background: var(--card-bg, var(--bg));
+    font-size: 0.875rem;
+    opacity: 0.9;
+}
+
+#install[hidden] {
+    display: none;
+}
+
 /* Talking to a responder: beside what the page asks for, at the top of the face. */
 #talk {
     position: fixed;

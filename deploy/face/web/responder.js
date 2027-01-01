@@ -67,6 +67,9 @@ const EVERYTHING = '2';
 /// The key, for a browser that knows somebody: the plain address is enough there, so an icon or a link somewhere else
 /// needs no key in it.
 const KEPT = 'face-page.key';
+/// Whether the page was installed as an app. That begins at the plain address, so it needs the key also when nobody is
+/// remembered.
+const APP = 'face-page.app';
 /// Who is a guest in this tab, and what they agreed to: a browser that knows somebody else.
 const GUEST = 'face-page.guest';
 
@@ -126,7 +129,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     const store = () => {
         try {
             if (guest) return mine ? sessionStorage.setItem(GUEST, `${mine}.${talk ? EVERYTHING : ''}`) : sessionStorage.removeItem(GUEST);
-            if (!mine) return [...places(), TALK, KEPT].forEach((p) => localStorage.removeItem(p));
+            if (!mine) return [...places(), TALK, ...(localStorage.getItem(APP) ? [] : [KEPT])].forEach((p) => localStorage.removeItem(p));
             localStorage.setItem(PLACE, mine);
             localStorage.setItem(KEPT, key);
             if (talk) localStorage.setItem(TALK, EVERYTHING);
@@ -283,6 +286,10 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         bookmark() {
             const way = new URLSearchParams({ key, me: mine, ...(talk ? { said: EVERYTHING } : {}) });
             return `${location.origin}${location.pathname}${location.search}#${way}`;
+        },
+        /// The page is an app in this browser from now on.
+        installed() {
+            try { localStorage.setItem(APP, '1'); localStorage.setItem(KEPT, key); } catch { /* then it only mirrors */ }
         },
         /// Another program may look at this visit, or may not any more.
         share(on) { if (ready()) tell(13, on); },
