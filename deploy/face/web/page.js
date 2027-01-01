@@ -303,7 +303,7 @@ heard = (gone) => {
     if (gone === true) instead('Everything about you is deleted.', 'Good', null, rest);
     if (gone === false) instead('It could not be deleted now. Please try again in a moment.', 'Close', null, rest);
 };
-const STORES = 'your typical expressions as numbers, what you did when the face did something, and everything we both say, as text, with what it was about, how it was for me and what you smiled at. If you play, also what you went for in which situation. No picture, no sound, no name.';
+const STORES = 'your typical expressions as numbers, what you did when the face did something, and everything we both say, as text, with what it was about, how it was for me and what you smiled at. Also what I guess about you from that, up to 63 guesses, always marked as guesses. If you play, also what you went for in which situation. No picture, no sound, no name.';
 const yes = () => { rest(); responder.keep(); };
 keep.addEventListener('click', () => {
     if (!responder.known()) return instead(`Shall I remember you? ${responder.host} then stores ${STORES} You can have it deleted here at any time.`, 'Remember me', 'Not now', yes);
@@ -469,7 +469,7 @@ lets.addEventListener('click', () => {
 });
 
 /// Their chats elsewhere may share what is stored, until they end that here.
-const MAY = 'It can then look around in everything I remember of you: what we said, what it was about and how it was for me. It can tell me something for you, and delete nothing. What it reads there goes to whoever runs it. You can end that here at any time.';
+const MAY = 'It can then look around in everything I remember of you: what we said, what it was about and how it was for me. It can tell me something for you, and delete nothing. My guesses about you it does not get. What it reads there goes to whoever runs it. You can end that here at any time.';
 linked.addEventListener('click', () => {
     const { names, at } = responder.chats() ?? { names: [], at: [] };
     if (names.length) return instead(`${list(names)} can look around in what I remember of you. Shall I end that, for all of them? What they told me stays.`, 'End it', 'Leave it', () => { rest(); responder.endsChats(); });
