@@ -44,7 +44,9 @@
 // subprotocol. One byte asks to delete everything; an empty text says it is done.
 //
 // The key is in the fragment of the page's address, which no browser sends to a
-// server, and goes out only as a subprotocol to that one address.
+// server, and goes out only as a subprotocol to that one address. So does the code in the
+// link somebody can save as a bookmark (`me`): in the query it would stand in the logs of
+// every server on the way, and whoever reads those could open what is stored.
 import { isSound } from './voice.js';
 
 const CHANNELS = 52;
@@ -62,6 +64,8 @@ const CODE = /^[A-Za-z0-9_-]{32}$/;
 /// not to everything.
 const TALK = 'face-page.talk.1';
 const EVERYTHING = '2';
+/// Who is a guest in this tab, and what they agreed to: a browser that knows somebody else.
+const GUEST = 'face-page.guest';
 
 /// Every place in this browser that holds a code, whatever it was called when it was stored.
 const places = () => Object.keys(localStorage).filter((k) => /^face-page\.\w+\.1$/.test(k) && CODE.test(localStorage.getItem(k)));
@@ -80,8 +84,9 @@ export function code() {
 /// with ears says about what it hears.
 export function meet(address, says, news = () => {}, answered = () => {}, sounds = null, heard = () => {}) {
     // The key counts, not what it is called: links from before stay valid.
-    // What a game gives along in its link is no key, though it may look like one.
-    const given = [...new URLSearchParams(location.hash.slice(1))].filter(([name, v]) => v && name !== 'game').map(([, v]) => v);
+    // What a game gives along in its link is no key, nor is who somebody is, though both may look like one.
+    const link = new URLSearchParams(location.hash.slice(1));
+    const given = [...link].filter(([name, v]) => v && !['game', 'me', 'said'].includes(name)).map(([, v]) => v);
     if (!address || !given.length) return null;
     const key = given.find((v) => KEY.test(v));
     if (!key) {
@@ -108,6 +113,30 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         talk = Boolean(mine) && localStorage.getItem(TALK) === EVERYTHING;
         less = Boolean(mine) && localStorage.getItem(TALK) === '1';
     } catch { /* no storage, nobody to remember */ }
+    // They came by their bookmark. If this browser knows somebody else, that one stays known here.
+    let [me, said] = [link.get('me'), link.get('said')];
+    try { if (!me) [me, said] = (sessionStorage.getItem(GUEST) ?? '').split('.'); } catch { /* nobody is a guest */ }
+    if (!CODE.test(me)) me = null;
+    const guest = Boolean(me && mine && me !== mine);
+    /// Writes down who they are and what they agreed to: for a guest until the tab is closed, without storage not at all.
+    const store = () => {
+        try {
+            if (guest) return mine ? sessionStorage.setItem(GUEST, `${mine}.${talk ? EVERYTHING : ''}`) : sessionStorage.removeItem(GUEST);
+            if (!mine) return [...places(), TALK].forEach((p) => localStorage.removeItem(p));
+            localStorage.setItem(PLACE, mine);
+            if (talk) localStorage.setItem(TALK, EVERYTHING);
+            else if (!less) localStorage.removeItem(TALK);
+        } catch { /* until the page is closed */ }
+    };
+    if (me && me !== mine) {
+        [mine, talk, less] = [me, said === EVERYTHING, false];
+        store();
+    }
+    if (link.has('me')) {
+        // Out of the address again: nobody who looks at it or at the list of pages visited is to have it.
+        ['me', 'said'].forEach((name) => link.delete(name));
+        history.replaceState(null, '', `#${link}`);
+    }
     const open = () => {
         [wait, times] = [AGAIN_MS, times + 1];
         socket = new WebSocket(address, ['face', key, ...(mine ? [mine] : [])]);
@@ -120,7 +149,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         socket.onmessage = ({ data }) => {
             if (data === '') {
                 [deleting, mine, talk, less] = [false, null, false, false];
-                try { [...places(), TALK].forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
+                store();
                 return news(true);
             }
             if (data[0] === '"') return answered(JSON.parse(data));
@@ -247,8 +276,11 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         saved: () => (mine ? saved : false),
         /// Whether they agreed to less being stored than now would be.
         agreedToLess: () => less,
-        /// What opens what is stored of them, for another browser.
-        code: () => mine,
+        /// The address of this page for them, in any browser: what opens what is stored of them.
+        bookmark() {
+            const way = new URLSearchParams({ key, me: mine, ...(talk ? { said: EVERYTHING } : {}) });
+            return `${location.origin}${location.pathname}${location.search}#${way}`;
+        },
         /// Another program may look at this visit, or may not any more.
         share(on) { if (ready()) tell(13, on); },
         /// The number of this visit for it, -1 if it has none, 0 while nobody may look.
@@ -261,27 +293,18 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         keep() {
             if (mine) {
                 [talk, less] = [true, false];
-                try { localStorage.setItem(TALK, EVERYTHING); } catch { /* until the page is closed */ }
+                store();
                 return ready() && tell(10, true);
             }
             [mine, talk] = [code(), true];
-            try { localStorage.setItem(PLACE, mine); localStorage.setItem(TALK, EVERYTHING); } catch { /* until the page is closed */ }
+            store();
             wait = 0;
             socket.close();
-        },
-        /// Be who has this code; whether it is one.
-        is(theirs) {
-            if (!CODE.test(theirs)) return false;
-            [mine, talk, less] = [theirs, false, false];
-            try { localStorage.setItem(PLACE, mine); localStorage.removeItem(TALK); } catch { /* until the page is closed */ }
-            wait = 0;
-            socket.close();
-            return true;
         },
         /// This browser does not know any more who they are. What is stored stays, for who has the code.
         unlink() {
             [mine, talk, less] = [null, false, false];
-            try { [...places(), TALK].forEach((p) => localStorage.removeItem(p)); } catch { /* it was never there */ }
+            store();
             wait = 0;
             socket.close();
         },
