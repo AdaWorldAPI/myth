@@ -131,7 +131,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     // What a game gives along in its link is no key, nor is who somebody is, though both may look like one.
     const link = new URLSearchParams(location.hash.slice(1));
     const came = link.get('google');
-    const given = [...link].filter(([name, v]) => v && !['game', 'guest', 'me', 'said', 'google'].includes(name)).map(([, v]) => v);
+    const none = ['game', 'guest', 'me', 'said', 'google'];
+    const given = [...link].filter(([name, v]) => v && !none.includes(name)).map(([, v]) => v);
     try { if (!given.length) given.push(...[localStorage.getItem(KEPT)].filter(Boolean)); } catch { /* no storage, no key */ }
     const whence = KEY.test(link.get('guest')) ? link.get('guest') : null;
     if (!given.length && whence) given.push(whence);
@@ -434,6 +435,10 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
                 [theirs, who, agreed] = ['key', 'me', 'said'].map((n) => way.get(n));
             }
             if (!KEY.test(theirs) || !CODE.test(who)) return false;
+            // The key in the address comes first when the page is opened again, also on the way back from Google.
+            const old = [...link].filter(([name, v]) => v === key && v !== theirs && !none.includes(name));
+            old.forEach(([name]) => link.set(name, theirs));
+            if (old.length) history.replaceState(null, '', `#${link}`);
             [key, mine, talk, less, ticket] = [theirs, who, agreed === EVERYTHING, false, null];
             store();
             begin();
