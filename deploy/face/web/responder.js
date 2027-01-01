@@ -49,6 +49,9 @@
 // connection ends, and the next one is open with the ticket as one more subprotocol. It is never stored, so the
 // page asks again when it is loaded again. What the page sends for it are texts that begin with the sign 1.
 //
+// An object with `near` says whether it is close to the person. It asks for that itself, and a nod or a yes is enough; `near on`
+// and `near off` after the sign 1 change it from here.
+//
 // An object with `chats` has the names of the clients that may share what is stored, and with `at` from where one can sign
 // in, see `chats.js`; without it there is no such thing there. `grant` is the answer to who wants to allow one more.
 //
@@ -171,6 +174,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     let [lock, ticket] = [{ is: null, tries: 0, wait: 0 }, null];
     // Whose chats share what is stored, null while nobody can say; and who waits for a grant.
     let [chats, granted] = [null, null];
+    // Whether it is close to the person, null where there is no such thing or nobody can say.
+    let near = null;
     // What it guesses about the person, null while nobody can say, and who waits for one of them to be gone.
     let [guesses, leaving] = [null, []];
     try {
@@ -225,6 +230,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
                 const is = JSON.parse(data);
                 if (is.chats) chats = { names: is.chats, at: is.at ?? [] };
                 if (is.guesses) guesses = is.guesses;
+                if ('near' in is) near = is.near;
                 if ('gone' in is) leaving.shift()?.(is.gone);
                 if ('grant' in is) {
                     granted?.(is.grant);
@@ -270,6 +276,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             [answer, sent, behind, remembered, asks, words, deleting, progress] = [null, undefined, 0, NaN, 0, false, false, NaN];
             [game, moment, plan, own, speaking] = [0, null, null, null, false];
             [saved, shared, lock, chats, guesses] = [null, 0, { is: null, tries: 0, wait: 0 }, null, null];
+            near = null;
             leaving.splice(0).forEach((done) => done(false));
             granted?.(null);
             granted = null;
@@ -408,6 +415,10 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         share(on) { if (ready()) tell(13, on); },
         /// The number of this visit for it, -1 if it has none, 0 while nobody may look.
         shared: () => shared,
+        /// Whether it is close to the person; null where there is no such thing or nobody can say.
+        near: () => near,
+        /// It is, or is not any more.
+        nears(on) { if (ready() && near !== null) socket.send(on ? '\u0001near on' : '\u0001near off'); },
         /// Whose chats share what is stored, `{ names, at }`; null where there is no such thing or nobody can say.
         chats: () => chats,
         /// One more may, that signs in at this address. Gives the grant, or null.

@@ -340,6 +340,10 @@ function supposes(text) {
 }
 guessing.addEventListener('click', () => supposes());
 
+/// Whether the face is close to the person: it asks for that itself, and here it can be changed.
+const [nears, close] = [memory.querySelector('[value="near"]'), document.getElementById('close')];
+nears.addEventListener('click', () => responder.nears(false));
+
 /// This browser and what is stored are two things: one can go without the other.
 const unlink = () => instead('Shall I forget everything about you, or shall only this browser forget who you are?', 'Delete everything', 'Only this browser', () => {
     instead('Delete everything I know about you?', 'Delete', 'Keep', () => { rest(); responder.forget(); });
@@ -551,6 +555,7 @@ function told() {
         on: !looks ? 'Nobody looks on.' : `Another program may look on${looks > 0 ? `: visit ${looks}` : ''}.`,
         share: looks ? 'Stop' : 'Share',
         guesses: known && !locked ? responder.guesses()?.length ?? 0 : 0,
+        near: Boolean(known && !locked && responder.near()),
         names: known && !locked && responder.chats()?.at.length ? responder.chats().names : null,
     };
 }
@@ -564,6 +569,8 @@ if (responder) {
         told15();
         looked.classList.toggle('shared', Boolean(now.looks));
         guessed.hidden = !now.guesses;
+        close.hidden = !now.near;
+        close.classList.toggle('shared', now.near);
         put(guessed.lastElementChild, `I guess ${now.guesses === 1 ? 'one thing' : `${now.guesses} things`} about you.`);
         chatting.hidden = !now.names;
         chatting.classList.toggle('shared', Boolean(now.names?.length));
@@ -572,7 +579,7 @@ if (responder) {
         if (now.saved && mark.href !== responder.bookmark()) mark.href = responder.bookmark();
         put(stored.lastElementChild, now.text);
         put(looked.lastElementChild, now.on);
-        for (const [button, name] of [[keep, now.keep], [latch, now.latch], [link, now.link], [lets, now.share], [guessing, now.guesses ? 'Look' : ''], [linked, !now.names ? '' : now.names.length ? 'End' : 'Connect']]) {
+        for (const [button, name] of [[keep, now.keep], [latch, now.latch], [link, now.link], [lets, now.share], [guessing, now.guesses ? 'Look' : ''], [nears, now.near ? 'Just friends' : ''], [linked, !now.names ? '' : now.names.length ? 'End' : 'Connect']]) {
             button.hidden = !name;
             put(button, name);
         }
