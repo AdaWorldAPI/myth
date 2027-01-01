@@ -34,16 +34,25 @@ if (responder) for (const first of ['pointerup', 'click', 'keydown']) addEventLi
 
 /// The page as an app with a window and an icon of its own, where whoever serves it lays a manifest beside it, with a
 /// name and icons. The browser says when it can be installed; one that never does shows no button.
+///
+/// On an iPhone or iPad no page can ask, and an app there shares nothing with the browser. So it gets no manifest: then
+/// the address goes along as it is, and that has the key in it.
 const ABOUT = './app/manifest.json';
+const APPLE = 'standalone' in navigator;
+const install = document.getElementById('install');
+if (matchMedia('(pointer: coarse)').matches) install.textContent = 'Home screen';
 fetch(ABOUT).then((r) => (r.ok ? r.json() : null)).then((app) => {
     if (!app) return;
     document.title = app.name;
-    for (const [rel, href] of [['manifest', ABOUT], ['icon', app.icons[0].src], ['apple-touch-icon', app.icons[0].src]]) {
+    if (APPLE) {
+        for (const [name, content] of [['apple-mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', app.name]]) document.head.append(Object.assign(document.createElement('meta'), { name, content }));
+        install.hidden = navigator.standalone || !responder;
+    }
+    for (const [rel, href] of [...(APPLE ? [] : [['manifest', ABOUT]]), ['icon', app.icons[0].src], ['apple-touch-icon', app.icons[0].src]]) {
         document.querySelector(`link[rel="${rel}"]`)?.remove();
         document.head.append(Object.assign(document.createElement('link'), { rel, href }));
     }
 }).catch(() => {}); // then it is a page and no app
-const install = document.getElementById('install');
 let offer = null;
 addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -51,6 +60,10 @@ addEventListener('beforeinstallprompt', (e) => {
     install.hidden = false;
 });
 install.addEventListener('click', () => {
+    if (APPLE) {
+        give();
+        return instead('Tap Share in your browser, then "Add to Home Screen".', 'Done', null, () => { rest(); hide(); });
+    }
     install.hidden = true;
     offer?.prompt();
     offer = null;
@@ -177,8 +190,21 @@ function say(text, first, second, next = teach, last = rest) {
         button.textContent = label ?? '';
     }
     bar.hidden = Boolean(first);
+    wants({});
     lesson.hidden = false;
 }
+
+/// What is to be typed beside what was said, each with its line.
+const [asks, word] = ['asks', 'word'].map((id) => document.getElementById(id));
+function wants(lines) {
+    for (const field of [asks, word]) {
+        const text = lines[field.id];
+        field.parentElement.hidden = !text;
+        field.previousElementSibling.textContent = text ?? '';
+        field.value = '';
+    }
+}
+for (const field of [asks, word]) field.addEventListener('keydown', (e) => { if (e.key === 'Enter') then(); });
 
 /// Says something that ends what is being learned or told.
 function instead(...what) {
@@ -252,7 +278,7 @@ box.addEventListener('click', (e) => {
 });
 
 /// What is stored of the person, and only if they want that.
-const [keep, link, lets] = ['keep', 'link', 'share'].map((what) => memory.querySelector(`[value="${what}"]`));
+const [keep, link, lets, latch] = ['keep', 'link', 'share', 'lock'].map((what) => memory.querySelector(`[value="${what}"]`));
 const [stored, looked] = ['saved', 'shared'].map((id) => document.getElementById(id));
 heard = (gone) => {
     if (gone === true) instead('Everything about you is deleted.', 'Good', null, rest);
@@ -291,6 +317,43 @@ mark.addEventListener('click', (e) => {
     instead(`Your link back to me. ${HOW} It opens what I know about you in any browser, so give it to nobody.`, 'I saved it', null, () => { rest(); hide(); });
 });
 
+/// A word of theirs, so that whoever else sits at this browser is a stranger.
+const WORD = 'One word with at least four letters that is not in the question.';
+let setting = false;
+function sets(why = '') {
+    instead(`${why}Shall I ask you something before I know you, whenever you come back? You write the question, I ask it aloud, and one word of your answer opens. Whoever sits there hears the question, so it should tell nothing, and be one that others cannot answer.`, 'Lock it', 'Cancel', () => {
+        const [question, answer] = [asks.value.trim(), word.value.trim()];
+        if (!question || !answer) return;
+        setting = true;
+        responder.locks(question, answer);
+        rest();
+    });
+    wants({ asks: 'Your question, like "Which smell takes you back?"', word: `The word that counts. ${WORD}` });
+}
+function answers() {
+    instead('I ask you my question. Say the answer, or type it here.', 'Open', 'Close', () => {
+        if (!word.value.trim()) return;
+        responder.opens(word.value.trim());
+        rest();
+    });
+    wants({ word: 'Your answer' });
+    responder.asksAgain();
+}
+latch.addEventListener('click', () => {
+    const { is } = responder.lock();
+    if (is === 1) return answers();
+    if (is !== 2) return sets();
+    instead('Shall I lock now, or not ask you any more when you come back?', 'Lock now', 'Never ask', () => { rest(); responder.shuts(); }, () => { rest(); responder.unlocked(); });
+});
+/// Waits for what became of a word.
+function told15() {
+    const { is } = responder.lock();
+    if (!setting || (is !== 2 && is !== 3)) return;
+    setting = false;
+    if (is === 3) return sets('That did not work. ');
+    instead('From now on I ask you when you come back. I keep the word so that nobody can read it, me neither: if you forget it, all that is left is to have everything deleted.', 'Good', null, rest);
+}
+
 /// Another program may look on, for this visit only and never by itself.
 lets.addEventListener('click', () => {
     if (responder.shared()) return responder.share(false);
@@ -301,9 +364,14 @@ lets.addEventListener('click', () => {
 function told() {
     const [known, saved, looks] = [responder.known(), responder.saved(), responder.shared()];
     const what = responder.talked() ? 'how we get on and what we say' : responder.agreedToLess() ? 'how we get on, and what we said until now. Nothing new before you agree again' : 'how we get on, and not what we say';
+    const { is, tries, wait } = responder.lock();
+    const locked = known && is === 1;
+    const closed = wait ? `Locked. Too many wrong answers: in ${wait > 6 ? `${Math.ceil(wait / 6)} hours` : `${wait * 10} minutes`} I ask again.` : `Locked. Until you answer my question I do not know you, and keep nothing.${tries < 5 ? ` Tries left: ${tries}.` : ''}`;
     return {
+        locked,
         saved: known && saved === true,
-        text: !known ? 'I do not know you, and save nothing.' : saved === null ? 'One moment…' : saved ? `Saved: ${what}.` : 'I cannot open what is saved. Is this page open twice?',
+        latch: locked ? (wait ? '' : 'Answer') : known && saved ? (is === null ? '' : is === 2 ? 'Lock' : 'Secret word') : '',
+        text: locked ? closed : !known ? 'I do not know you, and save nothing.' : saved === null ? 'One moment…' : saved ? `Saved: ${what}.` : 'I cannot open what is saved. Is this page open twice?',
         keep: !known ? 'Remember me' : !responder.talked() && saved ? 'Store what we say' : '',
         link: known ? 'Unlink' : '',
         looks,
@@ -317,12 +385,14 @@ if (responder) {
         memory.hidden = !responder.line();
         const now = told();
         stored.classList.toggle('saved', now.saved);
+        stored.classList.toggle('locked', now.locked);
+        told15();
         looked.classList.toggle('shared', Boolean(now.looks));
         mark.hidden = !now.saved;
         if (now.saved && mark.href !== responder.bookmark()) mark.href = responder.bookmark();
         put(stored.lastElementChild, now.text);
         put(looked.lastElementChild, now.on);
-        for (const [button, name] of [[keep, now.keep], [link, now.link], [lets, now.share]]) {
+        for (const [button, name] of [[keep, now.keep], [latch, now.latch], [link, now.link], [lets, now.share]]) {
             button.hidden = !name;
             put(button, name);
         }

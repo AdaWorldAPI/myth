@@ -24,6 +24,8 @@
     <section id="learn" class="card" aria-live="polite" hidden>
         <p></p>
         <progress max="1" value="0"></progress>
+        <label hidden><span></span><input type="text" id="asks" maxlength="120" autocomplete="off"></label>
+        <label hidden><span></span><input type="password" id="word" maxlength="60" autocomplete="off"></label>
         <div><button type="button" class="fieldview-action" value="start"></button>
             <button type="button" class="fieldview-action" value="stop"></button></div>
     </section>
@@ -35,6 +37,7 @@
         <button type="button" class="fieldview-action" value="keep"></button>
         <a class="fieldview-action" id="bookmark" hidden>Bookmark</a>
         <button type="button" class="fieldview-action" value="link">Unlink</button>
+        <button type="button" class="fieldview-action" value="lock"></button>
         <p class="state" id="shared" role="status"><i class="led"></i><span></span></p>
         <button type="button" class="fieldview-action" value="share"></button>
     </aside>

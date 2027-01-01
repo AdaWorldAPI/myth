@@ -146,6 +146,15 @@ h1 {
     margin: 0;
 }
 
+/* Each of both begins a line. */
+#memory #shared, #memory .locked {
+    flex-basis: calc(100% - 5.5rem);
+}
+
+#memory .locked {
+    flex-basis: 100%;
+}
+
 #memory .fieldview-action {
     margin: 0;
 }
@@ -160,6 +169,10 @@ h1 {
     height: 0.6rem;
     border-radius: 50%;
     background: #8a8a8a;
+}
+
+.locked .led {
+    background: #6fb7ff;
 }
 
 .saved .led {
@@ -336,6 +349,26 @@ a.fieldview-action {
     margin: 0 0 0.5rem;
     white-space: pre-line;
     overflow-wrap: anywhere; /* a code is one long word */
+}
+
+#learn label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+    text-align: left;
+}
+
+#learn input {
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 0.25rem;
+    padding: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm, 10px);
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+    font-size: 1rem; /* a smaller one makes a phone zoom in */
 }
 
 #learn progress {
