@@ -74,7 +74,9 @@ their own and follows one keeps theirs; the plain address is as before.
 In a browser that knows nobody the page asks first: sign up, sign in or stay anonymous.
 Nothing goes to the responder before that. Signing up makes a login that the browser keeps
 as it keeps others, so signing in elsewhere is one tap where the passwords are synchronised.
-The name stays in the browser. `RESPONDER_GUEST` is the key for whoever opens the plain
+The name stays in the browser. Where `/google` on the same address answers 204, a Google
+account is a fourth way; what it has to answer there stands in `web/responder.js`.
+`RESPONDER_GUEST` is the key for whoever opens the plain
 address; everybody can read it in the page. Without it the plain address only mirrors.
 
 To have the page as an app with a name and an icon of its own, lay a web app manifest at

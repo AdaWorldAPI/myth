@@ -61,6 +61,10 @@
 // A page that `asks` connects to nobody by itself in a browser that knows nobody: first the person says whether they sign
 // up, sign in or stay anonymous. Signing in takes one line, `login()`, that the browser keeps as a password: the key, who
 // they are and what they agreed to. So whoever signs in elsewhere comes back as they were.
+//
+// A responder may also take a Google account for that: then `/google` of this page says 204, and `/google/begin` takes a
+// JSON object, `agreed` or the `code` and `ticket` of who connects an account with what is stored, and gives the address
+// to `go` to. They come back with `#me` like with a link, or with `#google` and what became of it.
 import { isSound } from './voice.js';
 
 const CHANNELS = 52;
@@ -88,6 +92,8 @@ const APP = 'face-page.app';
 const NOBODY = 'face-page.anonymous';
 /// Who is a guest in this tab, and what they agreed to: a browser that knows somebody else.
 const GUEST = 'face-page.guest';
+/// What stood in the address when somebody left for Google.
+const WAY = 'face-page.way';
 
 /// Every place in this browser that holds a code, whatever it was called when it was stored.
 const places = () => Object.keys(localStorage).filter((k) => /^face-page\.\w+\.1$/.test(k) && CODE.test(localStorage.getItem(k)));
@@ -109,7 +115,14 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     // The key counts, not what it is called: links from before stay valid.
     // What a game gives along in its link is no key, nor is who somebody is, though both may look like one.
     const link = new URLSearchParams(location.hash.slice(1));
-    const given = [...link].filter(([name, v]) => v && !['game', 'guest', 'me', 'said'].includes(name)).map(([, v]) => v);
+    const came = link.get('google');
+    if (came || link.has('me')) {
+        try {
+            for (const [name, v] of new URLSearchParams(sessionStorage.getItem(WAY) ?? '')) if (!link.has(name)) link.append(name, v);
+            sessionStorage.removeItem(WAY);
+        } catch { /* then the plain address has to do */ }
+    }
+    const given = [...link].filter(([name, v]) => v && !['game', 'guest', 'me', 'said', 'google'].includes(name)).map(([, v]) => v);
     try { if (!given.length) given.push(...[localStorage.getItem(KEPT)].filter(Boolean)); } catch { /* no storage, no key */ }
     const whence = KEY.test(link.get('guest')) ? link.get('guest') : null;
     if (!given.length && whence) given.push(whence);
@@ -159,9 +172,9 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     };
     if (me && me !== mine) [mine, talk, less] = [me, said === EVERYTHING, false];
     if (mine) store();
-    if (link.has('me')) {
+    if (came || link.has('me')) {
         // Out of the address again: nobody who looks at it or at the list of pages visited is to have it.
-        ['me', 'said'].forEach((name) => link.delete(name));
+        ['me', 'said', 'google'].forEach((name) => link.delete(name));
         history.replaceState(null, '', `#${link}`);
     }
     let waits = first && !mine;
@@ -395,6 +408,18 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             begin();
             return true;
         },
+        /// Where to sign in with Google: as somebody new, who agreed, or to come back that way from now on. Null if that
+        /// cannot be done now.
+        async google() {
+            const body = JSON.stringify(mine ? { code: mine, ticket } : { agreed: true });
+            const answer = await fetch('./google/begin', { method: 'POST', body }).catch(() => null);
+            const go = answer?.ok ? (await answer.json()).go : null;
+            if (!go?.startsWith('https://accounts.google.com/')) return null;
+            try { sessionStorage.setItem(WAY, link); } catch { /* see where it is read */ }
+            return go;
+        },
+        /// What became of that, if they are just back: `connected`, `taken` by somebody else's memories, or `failed`.
+        came: () => came,
         /// This browser does not know any more who they are. What is stored stays, for who has the code.
         unlink() {
             [mine, talk, less, ticket] = [null, false, false, null];

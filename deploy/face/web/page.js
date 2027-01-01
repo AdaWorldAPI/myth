@@ -177,7 +177,9 @@ stayAwake();
 /// Learning a face: the page asks, the person does, a step at a time. Nothing
 /// counts while no face is in view.
 const [line, bar] = [lesson.querySelector('p'), lesson.querySelector('progress')];
-const [start, stop, third] = lesson.querySelectorAll('button');
+const [start, stop, third, google] = lesson.querySelectorAll('button');
+/// Whether the service takes Google accounts.
+let accounts = false;
 let course = 0;
 
 /// `then` is what the first button does, `other` what the second does.
@@ -191,7 +193,7 @@ function say(text, first, second, next = teach, last = rest) {
     }
     bar.hidden = Boolean(first);
     wants({});
-    third.hidden = form.hidden = true;
+    third.hidden = google.hidden = form.hidden = true;
     lesson.hidden = false;
 }
 
@@ -331,6 +333,7 @@ mark.addEventListener('click', (e) => {
         give();
         instead(`Your link back to me. ${HOW}`, 'I saved it', null, () => { rest(); hide(); });
     });
+    google.hidden = !accounts;
 });
 
 /// A word of theirs, so that whoever else sits at this browser is a stranger.
@@ -390,6 +393,7 @@ function welcome() {
     instead('Hello. Who would you like to be here?', 'Sign up', 'Sign in', signUp, signIn);
     third.textContent = 'Anonymous';
     third.hidden = false;
+    google.hidden = !accounts;
 }
 function signUp() {
     instead(`Then I know you again. Any name will do, it stays in your browser. ${responder.host} stores ${STORES} You can have it deleted here at any time.`, 'Sign up', 'Back', () => {
@@ -423,6 +427,27 @@ for (const field of [called, pass]) field.addEventListener('keydown', (e) => {
 });
 third.addEventListener('click', () => { rest(); responder.anonymous(); });
 if (responder?.waits()) welcome();
+
+/// Signing in with a Google account, where the service takes one.
+if (responder) fetch('./google').then(({ status }) => {
+    accounts = status === 204;
+    if (!third.hidden) google.hidden = !accounts;
+}).catch(() => {}); // then there are the other ways
+const WHO = 'Google learns that you use this page. I learn a number that stands for your account here, and neither your name nor your e-mail address.';
+google.addEventListener('click', () => {
+    const text = responder.known() ? `Then your Google account leads you back to me in any browser. ${WHO}` : `Then I know you again wherever you sign in with Google. ${WHO} ${responder.host} stores ${STORES} You can have it deleted here at any time.`;
+    instead(text, 'Go to Google', 'Back', async () => {
+        const go = await responder.google();
+        if (go) location.href = go;
+        else instead('That does not work now. Please try again in a moment.', 'Close', null, responder.known() ? rest : welcome);
+    }, responder.known() ? () => mark.click() : welcome);
+});
+const BACK = {
+    connected: 'From now on your Google account leads you back to me, in any browser.',
+    taken: 'That Google account leads to other memories already, so I left everything as it was.',
+    failed: 'Signing in with Google did not work.',
+};
+if (BACK[responder?.came()]) instead(BACK[responder.came()], 'Good', null, () => (responder.waits() ? welcome() : rest()));
 
 /// Another program may look on, for this visit only and never by itself.
 lets.addEventListener('click', () => {
