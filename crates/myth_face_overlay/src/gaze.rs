@@ -142,8 +142,78 @@ impl Gaze {
     /// more is allowed, so that the answer does not flicker at the limit.
     #[must_use]
     pub fn into_camera(self, already: bool) -> bool {
-        let far = (self.left / CAMERA[0]).hypot(self.up / CAMERA[1]);
+        self.within(CAMERA, already)
+    }
+
+    fn within(self, limit: [f32; 2], already: bool) -> bool {
+        let far = (self.left / limit[0]).hypot(self.up / limit[1]);
         far <= if already { HOLD } else { 1.0 }
+    }
+}
+
+/// Degrees per second the place may move by at first, and from then on. Chosen: a wrong start is made good within
+/// seconds, and half a minute of looking elsewhere moves it by less than the limit.
+const FINDS: f32 = 10.0;
+const FOLLOWS: f32 = 0.15;
+/// How many times its usual scatter a gaze may be off, and how much wider than [`CAMERA`] that may make the limit.
+/// Glasses with reflections and a small face in a wide picture make the reading jump.
+const SCATTER: f32 = 2.5;
+const WIDEST: f32 = 2.0;
+/// Longer than this between two readings is a pause.
+const PAUSE_S: f32 = 0.5;
+
+/// The place somebody looks at most of the time: the face on the page, wherever the camera is.
+///
+/// One reading says little about it. It may be a jump of the eyes, and who clicks looks at what they click. So
+/// this is the running median of all of them, which a look elsewhere hardly moves.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Place {
+    at: Option<Gaze>,
+    /// The median distance from it, sideways and up or down.
+    scatter: [f32; 2],
+    seconds: f32,
+    there: bool,
+}
+
+impl Place {
+    /// Begins at this reading.
+    #[must_use]
+    pub fn beginning(at: Gaze) -> Self {
+        Self {
+            at: Some(at),
+            ..Self::default()
+        }
+    }
+
+    /// Another reading, so many seconds after the last one. Gives it measured from the place, and whether it is
+    /// there.
+    pub fn sees(&mut self, gaze: Gaze, seconds: f32) -> (Gaze, bool) {
+        let at = self.at.get_or_insert(gaze);
+        let dt = if seconds.is_finite() {
+            seconds.clamp(0.0, PAUSE_S)
+        } else {
+            0.0
+        };
+        let most = dt * (FINDS / (1.0 + self.seconds)).max(FOLLOWS);
+        self.seconds += dt;
+        let off = gaze.against(*at);
+        if off.left.is_finite() && off.up.is_finite() {
+            at.left += off.left.clamp(-most, most);
+            at.up += off.up.clamp(-most, most);
+            for (scatter, off) in self.scatter.iter_mut().zip([off.left, off.up]) {
+                *scatter += (off.abs() - *scatter).clamp(-most, most);
+            }
+        }
+        let off = gaze.against(*at);
+        let limit =
+            [0, 1].map(|i| (SCATTER * self.scatter[i]).clamp(CAMERA[i], WIDEST * CAMERA[i]));
+        self.there = off.within(limit, self.there);
+        (off, self.there)
+    }
+
+    /// They were not seen for a while: the next reading has to be at the place to count as there.
+    pub fn lost(&mut self) {
+        self.there = false;
     }
 }
 
@@ -282,6 +352,96 @@ mod tests {
         assert!(g(7.0, 7.0).into_camera(true));
         assert!(!g(0.0, 15.0).into_camera(true));
         assert!(!g(f32::NAN, 0.0).into_camera(true));
+    }
+
+    /// Somebody whose eyes rest on the face, with jumps, and who looks elsewhere for `away` of the time. Gives how
+    /// often a look at the face counted as one, and how often one elsewhere did, after the first `skip` seconds.
+    fn looks(start: Gaze, scatter: f32, away: fn(f32) -> Option<Gaze>, skip: f32) -> [f32; 2] {
+        let mut place = Place::beginning(start);
+        let (mut counted, mut all) = ([0.0; 2], [0.0f32; 2]);
+        for k in 0..1_200u32 {
+            let t = k as f32 * 0.1;
+            let jump = |s: f32| scatter * ((k as f32 * s).sin() + (k as f32 * s * 1.7).cos());
+            let other = away(t);
+            let at = other.unwrap_or(Gaze {
+                left: 14.0,
+                up: -9.0,
+            });
+            let read = Gaze {
+                left: at.left + jump(1.3),
+                up: at.up + jump(2.1),
+            };
+            let there = place.sees(read, 0.1).1;
+            if t >= skip {
+                let which = usize::from(other.is_some());
+                all[which] += 1.0;
+                counted[which] += f32::from(u8::from(there));
+            }
+        }
+        [0, 1].map(|i| counted[i] / all[i].max(1.0))
+    }
+
+    #[test]
+    fn a_click_beside_the_face_is_made_good() {
+        let button = Gaze {
+            left: -12.0,
+            up: 8.0,
+        };
+        let (never, never_ones) = (|_: f32| None, looks(button, 0.0, |_| None, 10.0));
+        assert!(never_ones[0] > 0.99, "{never_ones:?}");
+        let glasses = looks(button, 4.0, never, 10.0);
+        assert!(glasses[0] > 0.9, "{glasses:?}");
+        // A third of the time at something else on the screen, five seconds at once.
+        let reads = looks(
+            button,
+            1.0,
+            |t| {
+                (t % 15.0 > 10.0).then_some(Gaze {
+                    left: -16.0,
+                    up: 0.0,
+                })
+            },
+            15.0,
+        );
+        assert!(reads[0] > 0.9 && reads[1] < 0.1, "{reads:?}");
+    }
+
+    #[test]
+    fn half_a_minute_elsewhere_does_not_move_it() {
+        let long = looks(
+            Gaze {
+                left: 14.0,
+                up: -9.0,
+            },
+            1.0,
+            |t| {
+                (60.0..90.0).contains(&t).then_some(Gaze {
+                    left: -16.0,
+                    up: 0.0,
+                })
+            },
+            30.0,
+        );
+        assert!(long[0] > 0.95 && long[1] < 0.05, "{long:?}");
+    }
+
+    #[test]
+    fn what_is_no_number_does_not_move_it() {
+        let g = Gaze { left: 3.0, up: 2.0 };
+        let mut place = Place::beginning(g);
+        assert!(
+            !place
+                .sees(
+                    Gaze {
+                        left: f32::NAN,
+                        up: 0.0
+                    },
+                    0.1
+                )
+                .1
+        );
+        place.sees(g, f32::NAN);
+        assert!(place.sees(g, 0.1).1);
     }
 
     #[test]

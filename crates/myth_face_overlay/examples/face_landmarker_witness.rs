@@ -313,7 +313,7 @@ mod web {
     use myth_face_overlay::{
         Avatar, AvatarScene, BlendshapeChannels, BrowserCamera, CameraOptions, FaceOverlay,
         FacePlayback, FrameDisplay, FrameUpdate, Gaze, OverlayBuilder, OverlayLayout, OverlayScene,
-        beside, canvas_camera, rgba_to_rgb, wire,
+        Place, beside, canvas_camera, rgba_to_rgb, wire,
     };
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
@@ -950,8 +950,8 @@ mod web {
     /// Hand the readings to the page around the canvas: the scores by channel
     /// name and, with the head loaded, `turn`, `nod` and `tilt` in degrees and
     /// `mouthGap` as a share of the eye distance; `gaze` is 1 at the place the
-    /// person looked at when they tapped, 3 away from it, and 0 where that is not
-    /// known: before the tap and where the eyes cannot be read. Null without a face.
+    /// person looks at most of the time, 3 away from it, and 0 where that is not
+    /// known: before the first tap and where the eyes cannot be read. Null without a face.
     fn publish_scores(result: &FaceLandmarkerResult, head: Option<&Avatar>, looks: &Looks) {
         let Some(window) = web_sys::window() else {
             return;
@@ -964,8 +964,8 @@ mod web {
             }
             // Faces differ in the height of their eyes by more than the limit, so
             // without the tap even a look into the camera would be one away.
-            let read = looks.reference.is_some()
-                && result.timestamp.is_some_and(|t| t.ns() == looks.seen_ns);
+            let read =
+                looks.place.is_some() && result.timestamp.is_some_and(|t| t.ns() == looks.seen_ns);
             let gaze = match (read, looks.into_camera) {
                 (false, _) => 0.0,
                 (true, true) => 1.0,
@@ -1205,9 +1205,10 @@ mod web {
     /// Where the person looks.
     #[derive(Default)]
     struct Looks {
-        /// The person tapped, looking into the camera: the next gaze is it.
+        /// The page was tapped: from the next gaze on it is found out where they look most of the time. Only the
+        /// first tap counts, for each other one is a look at a button.
         tapped: bool,
-        reference: Option<Gaze>,
+        place: Option<Place>,
         into_camera: bool,
         /// When the gaze was last readable.
         seen_ns: u64,
@@ -1217,19 +1218,29 @@ mod web {
         fn lines(&mut self, gaze: Option<Gaze>, now_ns: u64, lines: &mut Vec<String>) {
             lines.push(if let Some(g) = gaze {
                 // A blink does not end a look; a lost face or a head turned away does.
-                self.into_camera &= now_ns.saturating_sub(self.seen_ns) <= BLINK_NS;
+                let since_ns = now_ns.saturating_sub(self.seen_ns);
+                self.into_camera &= since_ns <= BLINK_NS;
                 self.seen_ns = now_ns;
-                if std::mem::take(&mut self.tapped) {
-                    self.reference = Some(g);
+                if std::mem::take(&mut self.tapped) && self.place.is_none() {
+                    self.place = Some(Place::beginning(g));
                 }
-                let g = self.reference.map_or(g, |r| g.against(r));
-                self.into_camera = g.into_camera(self.into_camera);
+                let g = if let Some(place) = &mut self.place {
+                    if since_ns > BLINK_NS {
+                        place.lost();
+                    }
+                    let (g, there) = place.sees(g, since_ns as f32 / 1e9);
+                    self.into_camera = there;
+                    g
+                } else {
+                    self.into_camera = g.into_camera(self.into_camera);
+                    g
+                };
                 let at = if self.into_camera { " CAMERA" } else { "" };
                 format!("LOOKS LEFT {:+.0} UP {:+.0}{at}", g.left, g.up)
             } else {
                 "LOOKS: EYES NOT SEEN".into()
             });
-            if self.reference.is_none() {
+            if self.place.is_none() {
                 lines.push("LOOK INTO THE CAMERA AND TAP".into());
             }
         }
