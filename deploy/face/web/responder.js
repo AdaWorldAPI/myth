@@ -104,6 +104,18 @@ const places = () => Object.keys(localStorage).filter((k) => /^face-page\.\w+\.1
 /// The names as they are sent, by name.
 export const named = (text) => new Map(text.split('\n').filter(Boolean).map((l) => l.split('\t')).map(([n, name]) => [name, Number(n)]));
 
+/// Who is back from Google gets the address they left with again, before anything reads it: the key, the game and what a
+/// chat asked for.
+export function returns() {
+    const link = new URLSearchParams(location.hash.slice(1));
+    if (!link.has('me') && !link.has('google')) return;
+    try {
+        for (const [name, v] of new URLSearchParams(sessionStorage.getItem(WAY) ?? '')) if (!link.has(name)) link.append(name, v);
+        sessionStorage.removeItem(WAY);
+        history.replaceState(null, '', `#${link}`);
+    } catch { /* then the plain address has to do */ }
+}
+
 export function code() {
     const bytes = crypto.getRandomValues(new Uint8Array(24));
     return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_');
@@ -119,12 +131,6 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     // What a game gives along in its link is no key, nor is who somebody is, though both may look like one.
     const link = new URLSearchParams(location.hash.slice(1));
     const came = link.get('google');
-    if (came || link.has('me')) {
-        try {
-            for (const [name, v] of new URLSearchParams(sessionStorage.getItem(WAY) ?? '')) if (!link.has(name)) link.append(name, v);
-            sessionStorage.removeItem(WAY);
-        } catch { /* then the plain address has to do */ }
-    }
     const given = [...link].filter(([name, v]) => v && !['game', 'guest', 'me', 'said', 'google'].includes(name)).map(([, v]) => v);
     try { if (!given.length) given.push(...[localStorage.getItem(KEPT)].filter(Boolean)); } catch { /* no storage, no key */ }
     const whence = KEY.test(link.get('guest')) ? link.get('guest') : null;
@@ -434,13 +440,13 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             return true;
         },
         /// Where to sign in with Google: as somebody new, who agreed, or to come back that way from now on. Null if that
-        /// cannot be done now.
-        async google() {
+        /// cannot be done now. `more` is to stand in the address again when they are back.
+        async google(more = {}) {
             const body = JSON.stringify(mine ? { code: mine, ticket } : { agreed: true });
             const answer = await fetch('./google/begin', { method: 'POST', body }).catch(() => null);
             const go = answer?.ok ? (await answer.json()).go : null;
             if (!go?.startsWith('https://accounts.google.com/')) return null;
-            try { sessionStorage.setItem(WAY, link); } catch { /* see where it is read */ }
+            try { sessionStorage.setItem(WAY, new URLSearchParams([...link, ...Object.entries(more)])); } catch { /* see where it is read */ }
             return go;
         },
         /// What became of that, if they are just back: `connected`, `taken` by somebody else's memories, or `failed`.

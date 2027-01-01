@@ -3,7 +3,7 @@
 // surface, rendered here by the same Rust the server uses.
 import startMirror from './pkg/face_landmarker_witness.js';
 import startPanel, { Panel } from './panel/face_page.js';
-import { meet } from './responder.js';
+import { meet, returns } from './responder.js';
 import { gapNow, glide, longEnough, PARTS, PATIENCE_MS, picture, traits } from './picture.js';
 import { ears, present } from './ears.js';
 import { back, brought, list, missing } from './chats.js';
@@ -30,6 +30,7 @@ let answered = () => {};
 let understood = () => {};
 const says = voice(() => responder?.hears());
 /// What somebody's chat asks for, before the address is read for anything else.
+returns();
 let wish = brought();
 const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => says.play(sound), (what) => understood(what), { open: document.body.dataset.guest, asks: true });
 // A browser plays no sound before the first tap or key.
@@ -440,7 +441,7 @@ const WHO = 'Google learns that you use this page. I learn a number that stands 
 google.addEventListener('click', () => {
     const text = responder.known() ? `Then your Google account leads you back to me in any browser. ${WHO}` : `Then I know you again wherever you sign in with Google. ${WHO} ${responder.host} stores ${STORES} You can have it deleted here at any time.`;
     instead(text, 'Go to Google', 'Back', async () => {
-        const go = await responder.google();
+        const go = await responder.google(wish ?? {});
         if (go) location.href = go;
         else instead('That does not work now. Please try again in a moment.', 'Close', null, responder.known() ? rest : welcome);
     }, responder.known() ? () => mark.click() : welcome);

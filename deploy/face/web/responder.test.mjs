@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { code, meet, named } from './responder.js';
+import { code, meet, named, returns } from './responder.js';
 
 const KEY = 'abcdefghijklmnopqrstuvwx';
 const PLACE = 'face-page.responder.1';
@@ -466,14 +466,31 @@ test('who went to Google comes back as themselves, with the key they left with',
         assert.equal(await friend.responder.google(), null, 'nowhere else');
         globalThis.fetch = async () => ({ ok: false });
         assert.equal(await friend.responder.google(), null);
+        // A chat that asks for something gets its answer also by this way.
+        const asks = page();
+        globalThis.fetch = async () => ({ ok: true, json: async () => ({ go: there }) });
+        await asks.responder.google({ chat: 'a question', at: 'https://chats.example' });
+        location.hash = `#me=${'g'.repeat(32)}`;
+        returns();
+        const link = new URLSearchParams(location.hash.slice(1));
+        assert.deepEqual([link.get('chat'), link.get('at'), link.get('responder')], ['a question', 'https://chats.example', KEY]);
     } finally { globalThis.fetch = before; }
     // They come back: to the plain address, which knows neither the key nor the game.
     const code = 'g'.repeat(32);
-    const tab = { 'face-page.way': `key=${KEY}&game=3` };
-    const back = page({}, 'google=x&me', `${code}&said=2`, tab);
+    const comes = (hash, way) => {
+        const tab = { 'face-page.way': way };
+        page({}, 'x', 'y', tab);
+        location.hash = hash;
+        returns();
+        const now = location.hash;
+        return [now, tab];
+    };
+    const [hash, tab] = comes(`#me=${code}&said=2`, `key=${KEY}&game=3`);
+    const back = page({}, hash.slice(1).split('=')[0], hash.slice(hash.indexOf('=') + 1));
     assert.deepEqual([back.lines[0].protocols, back.responder.talked(), tab], [['face', KEY, code], true, {}]);
     for (const how of ['connected', 'taken', 'failed']) {
-        const now = page({}, 'google', how, { 'face-page.way': `key=${KEY}` });
+        const [to] = comes(`#google=${how}`, `key=${KEY}`);
+        const now = page({}, 'google', to.slice('#google='.length));
         assert.deepEqual([now.responder.came(), now.responder.known(), now.lines[0].protocols], [how, false, ['face', KEY]]);
     }
 });
