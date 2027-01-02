@@ -59,6 +59,52 @@ export class Cutter {
     forget() { [this.#frames, this.#loud, this.#quiet, this.#voice] = [[], 0, 0, 0]; }
 }
 
+const KNOWS = 31; // after so many frames of a song it is known how much of it comes back, 1 s
+const ABOVE = 3; // so far above that is somebody who speaks
+const SURE = 6; // for so many frames, 0.2 s
+
+/// Hears whether somebody speaks while a song of the page is heard. Some of that comes back into the microphone, and how much
+/// of it is different in each room. Where it is a lot only a loud word is heard over it: rather that than a song
+/// that ends by itself.
+export class Over {
+    #back = 0;
+    #frames = 0;
+    #loud = 0;
+
+    /// Takes the next frame and how loud the song is then; whether somebody speaks.
+    hears(frame, plays) {
+        const now = loudness(frame);
+        this.#frames++;
+        const over = this.#frames > KNOWS && now > Math.max(3 * LOUD, ABOVE * this.#back * Math.max(plays, 0.01));
+        this.#loud = over ? this.#loud + 1 : Math.max(0, this.#loud - 1);
+        if (!over) this.#back = Math.max(this.#back, now / Math.max(plays, 0.01));
+        return this.#loud >= SURE;
+    }
+
+    forget() { [this.#back, this.#frames, this.#loud] = [0, 0, 0]; }
+}
+
+/// What is let through of what the microphone hears: everything, but nothing while `deaf` says so. Who speaks over a `song`,
+/// `plays()` and `fades()` of `voice`, ends it, and how they began is not lost.
+export function gate(deaf, song) {
+    const over = new Over();
+    let kept = [];
+    return (frame) => {
+        if (!deaf()) {
+            const all = [...kept, frame];
+            kept = [];
+            over.forget();
+            return all;
+        }
+        const plays = song?.plays() ?? null;
+        if (plays === null) over.forget();
+        kept = plays === null ? [] : [...kept, frame].slice(-BEFORE);
+        if (plays !== null && !over.hears(frame, plays)) return [];
+        if (plays !== null) song.fades();
+        return [];
+    };
+}
+
 /// Whether the model is there; a site may come without it.
 export const present = () => fetch('./ears/config.json', { method: 'HEAD' }).then((r) => r.ok, () => false);
 
@@ -66,8 +112,8 @@ export const present = () => fetch('./ears/config.json', { method: 'HEAD' }).the
 /// or a sentence about what went wrong. `heard` gets every text. While `deaf` says so nothing
 /// is heard: that is the page's own voice. `far` gives the ears of the responder if it has some:
 /// `sound(samples)` takes the next of it and says whether it went out, `quiet()` that nothing follows
-/// for now. What comes of it the responder tells by itself.
-export function ears(says, heard, deaf = () => false, far = () => null) {
+/// for now. What comes of it the responder tells by itself. Over a `song` of the page somebody is heard all the same, see `gate`.
+export function ears(says, heard, deaf = () => false, far = () => null, song = null) {
     let [worker, stream, context] = [];
     let run = 0;
     const stop = () => {
@@ -97,13 +143,8 @@ export function ears(says, heard, deaf = () => false, far = () => null) {
     /// Every frame goes out, two at a time.
     const sends = (tap, there, on) => {
         let [half, quiet, lost] = [null, true, false];
-        tap.port.onmessage = ({ data }) => {
-            if (!on()) return;
-            if (deaf()) {
-                if (!quiet) there.quiet();
-                [half, quiet] = [null, true];
-                return;
-            }
+        const passes = gate(deaf, song);
+        const goes = (data) => {
             if (!half) return half = data;
             const both = new Float32Array(2 * FRAME);
             both.set(half);
@@ -112,6 +153,15 @@ export function ears(says, heard, deaf = () => false, far = () => null) {
             const out = there.sound(both);
             if (out === lost) says(out ? 'listening' : 'lost');
             lost = !out;
+        };
+        tap.port.onmessage = ({ data }) => {
+            if (!on()) return;
+            const frames = passes(data);
+            if (!frames.length) {
+                if (!quiet) there.quiet();
+                [half, quiet] = [null, true];
+            }
+            frames.forEach(goes);
         };
     };
     const start = async () => {
@@ -135,7 +185,7 @@ export function ears(says, heard, deaf = () => false, far = () => null) {
                 await context.resume();
                 return says('listening');
             }
-            const cutter = new Cutter();
+            const [cutter, passes] = [new Cutter(), gate(deaf, song)];
             let writing = 0;
             const state = () => says(cutter.speaking ? 'speaking' : writing ? 'writing' : 'listening');
             worker.onmessage = ({ data }) => {
@@ -146,12 +196,11 @@ export function ears(says, heard, deaf = () => false, far = () => null) {
             };
             tap.port.onmessage = ({ data }) => {
                 if (mine !== run) return;
-                if (deaf()) {
-                    cutter.forget();
-                    return state();
-                }
-                const said = cutter.hears(data);
-                if (said) {
+                const frames = passes(data);
+                if (!frames.length) cutter.forget();
+                for (const frame of frames) {
+                    const said = cutter.hears(frame);
+                    if (!said) continue;
                     writing++;
                     worker.postMessage({ sound: said, of: mine }, [said.buffer]);
                 }

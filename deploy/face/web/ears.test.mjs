@@ -1,7 +1,7 @@
 // node --test
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Cutter, ears, FRAME } from './ears.js';
+import { Cutter, ears, FRAME, gate, Over } from './ears.js';
 
 /// Sound of this loudness for so many frames: a voice, or a room.
 let phase = 0;
@@ -144,4 +144,33 @@ test('stopped and started again while the model loads, there is one model and it
     again.start();
     await settle();
     assert.equal(workers.length, 3);
+});
+
+/// Noise this loud, one frame of it.
+const noise = (loud) => Float32Array.from({ length: FRAME }, (_, i) => (i % 2 ? loud : -loud));
+/// How loud a song is at frame `k`: it swells and falls.
+const swells = (k) => 0.05 + 0.15 * Math.abs(Math.sin(k / 40));
+
+test('a song does not end by itself, and somebody who speaks over it is heard', () => {
+    for (const back of [0.01, 0.1, 0.6]) {
+        const over = new Over();
+        for (let k = 0; k < 900; k++) assert.ok(!over.hears(noise(back * swells(k) * (1 + 0.6 * Math.sin(k))), swells(k)), `${back} at ${k}`);
+        let at = 0;
+        while (at < 40 && !over.hears(noise(0.06 + 5 * back * swells(900 + at)), swells(900 + at))) at++;
+        assert.ok(at < 12, `${back}: heard after ${at}`);
+    }
+});
+
+test('who ends a song with a word is heard from its beginning', () => {
+    let [deaf, plays, faded] = [true, 0.1, 0];
+    const passes = gate(() => deaf, { plays: () => plays, fades() { [deaf, plays] = [false, null]; faded++; } });
+    for (let k = 0; k < 60; k++) assert.equal(passes(noise(0.005)).length, 0);
+    let out = [];
+    for (let k = 0; k < 12 && !out.length; k++) out = passes(noise(0.2));
+    assert.equal(faded, 1);
+    assert.ok(out.length > 6 && out.filter((f) => f[1] > 0.1).length === 7, 'all of the word');
+    deaf = true;
+    assert.equal(passes(noise(0.3)).length, 0, 'over a sentence nobody is heard');
+    deaf = false;
+    assert.equal(passes(noise(0.3)).length, 1);
 });
