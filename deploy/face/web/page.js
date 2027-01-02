@@ -26,7 +26,10 @@ box.firstElementChild.open = !document.body.dataset.responder && matchMedia('(mi
 const mirrored = new URLSearchParams(location.search).get('mirror') !== '0';
 canvas.classList.toggle('mirrored', mirrored);
 
-startMirror().catch((e) => { status.textContent = 'The mirror did not load: ' + e; });
+/// Without a camera the two write to each other, and what was said stays to be read.
+const letters = Boolean(document.body.dataset.responder) && new URLSearchParams(location.search).get('camera') === '0';
+if (letters) document.getElementById('witness-setup').hidden = true;
+else startMirror().catch((e) => { status.textContent = 'The mirror did not load: ' + e; });
 
 /// The service that computes the drawn face, if there is one.
 let heard = () => {}; // until there is something to show it in
@@ -36,10 +39,25 @@ const says = voice(() => responder?.hears());
 /// What somebody's chat asks for, before the address is read for anything else.
 returns();
 let wish = brought();
-const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => says.play(sound), (what) => understood(what), { open: document.body.dataset.guest, asks: true });
+const responder = meet(document.body.dataset.responder, (line) => { document.getElementById('privacy').textContent = line; }, (gone) => heard(gone), (text) => answered(text), (sound) => { if (!letters || talk.classList.contains('on')) says.play(sound); }, (what) => understood(what), { open: document.body.dataset.guest, asks: true, writes: letters });
 document.body.classList.toggle('meets', Boolean(responder));
+document.body.classList.toggle('writes', letters);
 // A browser plays no sound before the first tap or key.
-if (responder) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
+// Who writes does not want to be talked to aloud, unless they talk themselves.
+if (responder && !letters) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
+
+/// The same with a camera, or without one. What is behind the # goes along.
+const way = document.getElementById('other');
+way.hidden = !responder;
+way.textContent = letters ? 'With the camera' : 'Only write';
+way.addEventListener('click', (e) => {
+    e.preventDefault();
+    const query = new URLSearchParams(location.search);
+    query.set('camera', '0');
+    // The plain address knows what the camera needs.
+    if (letters) query.delete('camera');
+    location.assign(`./${letters && !query.has('models') ? '' : `?${query}`}${location.hash}`);
+});
 
 /// The page as an app with a window and an icon of its own, where whoever serves it lays a manifest beside it, with a
 /// name and icons. The browser says when it can be installed; one that never does shows no button.
@@ -177,7 +195,7 @@ setInterval(refresh, 100);
 /// A phone left alone while somebody makes faces at it would switch its screen
 /// off. The browser gives the lock back whenever the page is hidden.
 async function stayAwake() {
-    if (document.visibilityState !== 'visible') return;
+    if (letters || document.visibilityState !== 'visible') return;
     await navigator.wakeLock?.request('screen').catch(() => {}); // refused on a low battery
 }
 document.addEventListener('visibilitychange', stayAwake);
@@ -637,17 +655,27 @@ if (responder) {
     const here = await present();
     // What was said last by each, what to know beside it, and whether it is only that somebody listens.
     let [on, does, calm, theirs, its, trouble] = [false, '', true, '', '', ''];
+    // What was said stays, where the two write to each other.
+    const all = document.getElementById('said');
+    all.hidden = !letters;
+    const notes = (who, text) => {
+        if (!letters) return;
+        const low = all.scrollHeight - all.scrollTop - all.clientHeight < 80;
+        all.append(Object.assign(document.createElement('li'), { className: who, textContent: text }));
+        if (low || who === 'theirs') all.scrollTop = all.scrollHeight;
+    };
     const show = () => {
         const field = calm && does && !writes.hidden;
-        const text = [theirs && `You: ${theirs}`, its, trouble, field ? '' : does].filter(Boolean).join('\n');
+        const text = [...(letters ? [] : [theirs && `You: ${theirs}`, its]), trouble, field ? '' : does].filter(Boolean).join('\n');
         if (words.textContent !== text) words.textContent = text;
-        const hint = field ? does : mouth.hidden ? 'Write…' : 'Or write…';
+        const hint = field ? does : mouth.hidden || letters ? 'Write…' : 'Or write…';
         if (writes.placeholder !== hint) writes.placeholder = hint;
     };
     const tells = (text) => {
         const went = responder.tells(text);
         // It may be their word.
         [theirs, its, trouble] = [responder.lock().is === 1 ? '…' : text, '', went ? '' : 'The connection is gone, so I did not get it.'];
+        if (went) notes('theirs', theirs);
         show();
         return went;
     };
@@ -661,17 +689,22 @@ if (responder) {
     }, tells, () => says.busy(), () => (responder.listensItself() ? responder : null));
     understood = (what) => {
         if (!on) return;
-        if (typeof what === 'string') [theirs, its, trouble] = [what, '', ''];
+        if (typeof what === 'string') {
+            [theirs, its, trouble] = [what, '', ''];
+            notes('theirs', what);
+        }
         [does, calm] = [DOES[{ 1: 'speaking', 2: 'writing' }[what] ?? 'listening'], true];
         show();
     };
     answered = (text) => {
         // What is said without an answer in between stands alone.
         [theirs, its, trouble] = [its ? '' : theirs, text, ''];
+        notes('its', text);
         show();
     };
     mouth.addEventListener('click', () => {
         on = !on;
+        if (letters && on) says.wake();
         if (on) hearing.start();
         else hearing.stop();
     });
