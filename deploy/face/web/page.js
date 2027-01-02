@@ -674,7 +674,7 @@ if (responder) {
     };
     const show = () => {
         const field = calm && does && !writes.hidden;
-        const text = [...(letters ? [] : [theirs && `You: ${theirs}`, its]), sings && 'Tap the face and the song fades.', trouble, field ? '' : does].filter(Boolean).join('\n');
+        const text = [...(letters ? [] : [theirs && `You: ${theirs}`, sings ? '' : its, typeof sings === 'string' && `♪ ${sings}`]), sings && 'Tap the face and the song fades.', trouble, field ? '' : does].filter(Boolean).join('\n');
         if (words.textContent !== text) words.textContent = text;
         const hint = field ? does : mouth.hidden || letters ? 'Write…' : 'Or write…';
         if (writes.placeholder !== hint) writes.placeholder = hint;
@@ -741,7 +741,7 @@ if (responder) {
         talk.hidden = mouth.hidden && writes.hidden;
         menu.classList.toggle('shared', Boolean(responder.shared()));
         if (sings !== says.sings()) {
-            sings = !sings;
+            sings = says.sings();
             show();
         }
     }, 200);

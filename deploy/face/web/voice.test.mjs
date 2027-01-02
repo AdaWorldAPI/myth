@@ -66,9 +66,9 @@ test('a song fades when somebody wants that, lips and all, and a sentence does n
     v.play(message({ rate: 1000, mouth }, 2000));
     c.currentTime = 1;
     assert.deepEqual([v.sings(), v.fades(), v.plays()], [false, false, null]);
-    v.play(message({ rate: 1000, mouth, song: true }, 20000));
+    v.play(message({ rate: 1000, mouth, song: 'Fog.' }, 20000));
     c.currentTime = 6;
-    assert.ok(v.sings() && v.busy() && Math.abs(v.plays() - 8000 / 32768) < 0.01 && v.mouth()[0] === 0.5);
+    assert.ok(v.sings() === 'Fog.' && v.busy() && Math.abs(v.plays() - 8000 / 32768) < 0.01 && v.mouth()[0] === 0.5);
     assert.deepEqual([v.fades(), v.fades()], [true, false], 'once');
     assert.ok(!v.sings() && v.fading() && v.plays() === null);
     assert.ok(c.curve.curve[0] === 1 && c.curve.curve[63] < 1e-6 && c.curve.curve.every((g, i, all) => !i || g <= all[i - 1]), 'softer and softer');
