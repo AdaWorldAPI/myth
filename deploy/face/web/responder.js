@@ -40,7 +40,7 @@
 // ends with the connection and is never asked for again by itself.
 //
 // Four bytes that begin with 16 say that the page is in the background (1), so that nothing is known of the person, or there
-// again (0). That is something else than an empty message: then the camera looks and sees nobody. 17, 1 and two zeros say that
+// again (0), or that the person writes and there is no camera (2), which comes again every few seconds. That is something else than an empty message: then the camera looks and sees nobody. 17, 1 and two zeros say that
 // the person's face was learned anew here: how far it usually goes has to be found out again, and nothing else is forgotten.
 //
 // What is stored of a person may be locked with a word of theirs. Then a responder says so as 15, how it is (0 there is no
@@ -85,6 +85,14 @@ import { isSound } from './voice.js';
 const CHANNELS = 52;
 
 const AGAIN_MS = 3000;
+
+/// Who writes sends no readings. So that the line stays, this comes every so often.
+const WRITES_MS = 15000;
+/// The scores as the landmarker names them and in its order, for a page that never has any.
+const pair = (name) => [`${name}Left`, `${name}Right`];
+export const SCORES = ['_neutral', ...pair('browDown'), 'browInnerUp', ...pair('browOuterUp'), 'cheekPuff', ...['cheekSquint', 'eyeBlink', 'eyeLookDown', 'eyeLookIn', 'eyeLookOut', 'eyeLookUp', 'eyeSquint', 'eyeWide'].flatMap(pair),
+    'jawForward', 'jawLeft', 'jawOpen', 'jawRight', 'mouthClose', ...pair('mouthDimple'), ...pair('mouthFrown'), 'mouthFunnel', 'mouthLeft', ...pair('mouthLowerDown'), ...pair('mouthPress'), 'mouthPucker', 'mouthRight',
+    'mouthRollLower', 'mouthRollUpper', 'mouthShrugLower', 'mouthShrugUpper', ...pair('mouthSmile'), ...pair('mouthStretch'), ...pair('mouthUpperUp'), ...pair('noseSneer')];
 
 /// What a key looks like. Anything else would make the browser refuse the
 /// connection with an exception.
@@ -137,8 +145,8 @@ export function code() {
 /// be shown: names came, or everything was deleted (`true`) or was not (`false`).
 /// `answered` gets the answers in words, `sounds` the messages with sound, `heard` what a responder
 /// with ears says about what it hears.
-/// `open` is the key for whoever brings none, and `asks` whether somebody new is asked who they want to be first.
-export function meet(address, says, news = () => {}, answered = () => {}, sounds = null, heard = () => {}, { open: everybody = '', asks: first = false } = {}) {
+/// `writes` is a page without a camera. `open` is the key for whoever brings none, and `asks` whether somebody new is asked who they want to be first.
+export function meet(address, says, news = () => {}, answered = () => {}, sounds = null, heard = () => {}, { open: everybody = '', asks: first = false, writes = false } = {}) {
     // The key counts, not what it is called: links from before stay valid.
     // What a game gives along in its link is no key, nor is who somebody is, though both may look like one.
     const link = new URLSearchParams(location.hash.slice(1));
@@ -155,10 +163,10 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         says('The camera picture stays in your browser. The key in the address is not one, so the page only mirrors.');
         return null;
     }
-    const goes = `The camera picture stays in your browser. How your face moves, 52 numbers a frame, goes to ${new URL(address).host}, because you opened the page with its key.`;
+    const goes = writes ? `There is no camera on here. What you write goes to ${new URL(address).host}, because you opened the page with its key.` : `The camera picture stays in your browser. How your face moves, 52 numbers a frame, goes to ${new URL(address).host}, because you opened the page with its key.`;
     let socket;
     let answer = null;
-    let names = [];
+    let names = writes ? SCORES : [];
     let sent;
     let feelings = new Map();
     let [behind, remembered, asks, words, deleting, wait, times] = [0, NaN, 0, false, false, AGAIN_MS, 0];
@@ -217,7 +225,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             if (joined) tellGame();
             if (plays) tell(9, true);
             if (talk) tell(10, true);
-            if (hidden) tell(16, true);
+            if (hidden || writes) tellState();
         };
         socket.onmessage = ({ data }) => {
             if (data === '') {
@@ -283,6 +291,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             setTimeout(open, wait);
         };
     };
+    /// In the background, without a camera, or there.
+    const tellState = () => socket.send(new Uint8Array([16, hidden ? 1 : writes ? 2 : 0, 0, 0]));
     const tell = (what, on) => socket.send(new Uint8Array([what, on ? 1 : 0, 0, 0]));
     const tellGame = () => socket.send(new Uint8Array([1, joined ? 1 : 0, 0, 0, 0]));
     /// Connects now, or once more as somebody else.
@@ -298,6 +308,7 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
     if (waits) says('The camera picture stays in your browser, and nothing else goes anywhere before you have chosen who you want to be here.');
     else begin();
     const ready = () => socket?.readyState === WebSocket.OPEN;
+    if (writes) setInterval(() => { if (ready()) tellState(); }, WRITES_MS);
     return {
         host: new URL(address).host,
         answers: () => answer,
@@ -508,13 +519,13 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
         hides(on) {
             hidden = on;
             sent = undefined;
-            if (ready()) tell(16, on);
+            if (ready()) tellState();
         },
         /// Their face was learned anew. What is stored about how far it usually goes, and whether it answers, was read
         /// the old way.
         learned() { if (ready()) tell(17, true); },
         sees(scores) {
-            if (hidden || scores === sent || !ready()) return;
+            if (writes || hidden || scores === sent || !ready()) return;
             sent = scores;
             if (!scores) return socket.send(new ArrayBuffer(0));
             names = Object.keys(scores).slice(0, CHANNELS);

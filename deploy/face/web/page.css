@@ -629,3 +629,85 @@ body.meets {
         height: 7.25rem;
     }
 }
+
+/* Who writes sees the face above and below it what was said, like letters between two. */
+#said {
+    margin: 0;
+    padding: 0.75rem;
+    overflow-y: auto;
+    list-style: none;
+    line-height: 1.45;
+    overscroll-behavior: contain;
+}
+
+#said[hidden] {
+    display: none;
+}
+
+#said li {
+    width: fit-content;
+    max-width: 85%;
+    margin: 0 0 0.5rem;
+    padding: 0.5rem 0.875rem;
+    border-radius: 1.125rem;
+    background: #1f2026;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#said .theirs {
+    margin-left: auto;
+    background: #2f3a4d;
+}
+
+.writes #myth-canvas, .writes #meet {
+    display: none;
+}
+
+.writes #said {
+    position: fixed;
+    inset: 0 0 calc(4.25rem + env(safe-area-inset-bottom)) 42%;
+    z-index: 1;
+    box-sizing: border-box;
+    max-width: 46rem;
+}
+
+.writes #mirror {
+    inset: 0 58% 0 0;
+    width: auto;
+    transform: none;
+    mask: linear-gradient(90deg, #000 82%, transparent);
+}
+
+.writes #with {
+    left: 42%;
+    max-width: 46rem;
+    padding-top: 0.5rem;
+    background: none;
+}
+
+.writes #talk {
+    max-width: none;
+}
+
+@media (max-aspect-ratio: 1/1) {
+    .writes #mirror {
+        inset: 0 0 66%;
+        mask: linear-gradient(#000 78%, transparent);
+    }
+
+    .writes #picture {
+        width: max(103%, 34dvh);
+        top: 62%;
+    }
+
+    .writes #said {
+        inset: 33% 0 calc(4.25rem + env(safe-area-inset-bottom));
+        max-width: none;
+    }
+
+    .writes #with {
+        left: 0;
+        max-width: none;
+    }
+}
