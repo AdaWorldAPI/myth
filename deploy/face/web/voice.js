@@ -2,7 +2,7 @@
 // does at each moment of it.
 //
 // A message, little-endian: the number below, the length of what follows in JSON (`rate`,
-// and `mouth` as [ms, jaw, pursed, wide] from which moment on; `song` if it is one), then the samples as i16.
+// and `mouth` as [ms, jaw, pursed, wide] from which moment on; `song` if it is one, its words or true), then the samples as i16.
 const SOUND = 0x56494f58;
 
 export const isSound = (data) => data instanceof ArrayBuffer && data.byteLength > 8 && new DataView(data).getUint32(0, true) === SOUND;
@@ -76,7 +76,7 @@ export function voice(ready) {
             const gain = context.createGain();
             source.connect(gain).connect(context.destination);
             source.start(from);
-            line.push({ from, to: from + buffer.duration, mouth, ...(song ? { sound, rate, source, gain, fades: Infinity } : {}) });
+            line.push({ from, to: from + buffer.duration, mouth, ...(song ? { song, sound, rate, source, gain, fades: Infinity } : {}) });
         },
         /// What the mouth does now, or null while nothing is said.
         mouth() {
@@ -85,8 +85,8 @@ export function voice(ready) {
             const heard = context.currentTime - (context.outputLatency || 0);
             return lips(s.mouth, (heard - s.from) * 1000).map((v) => (s.sound ? v * left(heard - s.fades) : v));
         },
-        /// Whether a song is heard that nobody ended yet.
-        sings: () => song()?.fades === Infinity,
+        /// The words of the song that is heard and that nobody ended yet, true if it has none, false without one.
+        sings: () => { const s = song(); return s?.fades === Infinity && s.song; },
         /// How loud that song is just now, null without one.
         plays() {
             const s = song();
