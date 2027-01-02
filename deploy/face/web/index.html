@@ -36,14 +36,16 @@
             <button type="button" class="fieldview-action" value="third" hidden></button>
             <button type="button" class="fieldview-action" value="google" hidden>Google</button></div>
     </section>
-    <button type="button" id="install" class="card fieldview-action" hidden>Install</button>
     <div id="with">
         <section id="talk" class="card" hidden>
             <button type="button" class="fieldview-action">Talk</button><p aria-live="polite"></p>
             <form><input type="text" aria-label="Write something" placeholder="Or write…" maxlength="500" autocomplete="off" enterkeyhint="send"></form>
         </section>
-        <section id="game" class="card" hidden><button type="button" class="fieldview-action">Play</button><p aria-live="polite"></p></section>
+        <button type="button" id="menu" class="fieldview-action" aria-label="More" aria-expanded="false" aria-controls="more"><i class="led"></i>⋯</button>
     </div>
+    <div id="more">
+    <button type="button" id="install" class="card fieldview-action" hidden>Install</button>
+    <section id="game" class="card" hidden><button type="button" class="fieldview-action">Play</button><p aria-live="polite"></p></section>
     <aside id="memory" class="card" aria-label="Memory" hidden>
         <p class="state" id="saved" role="status"><i class="led"></i><span></span></p>
         <button type="button" class="fieldview-action" value="keep"></button>
@@ -60,6 +62,7 @@
         <button type="button" class="fieldview-action" value="share"></button>
     </aside>
     <aside id="readings" class="card" aria-label="Readings" hidden><details><summary>Readings</summary>{surface}<p class="note" id="pace"></p></details></aside>
+    </div>
     <script type="module" src="./page.js"></script>
 </body>
 </html>
