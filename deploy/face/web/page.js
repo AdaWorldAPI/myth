@@ -46,6 +46,14 @@ document.body.classList.toggle('writes', letters);
 // Who writes does not want to be talked to aloud, unless they talk themselves.
 if (responder && !letters) for (const first of ['pointerup', 'click', 'keydown']) addEventListener(first, () => says.wake(), true); // before any button keeps it to itself
 
+/// Somebody wants the song to end: it fades, and whoever sings it knows. A tap on the face does that, and so does a word.
+const fades = () => {
+    const was = says.fades();
+    if (was) responder?.ended();
+    return was;
+};
+canvas.addEventListener('pointerup', fades);
+
 /// The same with a camera, or without one. What is behind the # goes along.
 const way = document.getElementById('other');
 way.hidden = !responder;
@@ -654,7 +662,7 @@ const DOES = { off: '', loading: 'One moment, I am getting my ears…', listenin
 if (responder) {
     const here = await present();
     // What was said last by each, what to know beside it, and whether it is only that somebody listens.
-    let [on, does, calm, theirs, its, trouble] = [false, '', true, '', '', ''];
+    let [on, does, calm, theirs, its, trouble, sings] = [false, '', true, '', '', '', false];
     // What was said stays, where the two write to each other.
     const all = document.getElementById('said');
     all.hidden = !letters;
@@ -666,12 +674,13 @@ if (responder) {
     };
     const show = () => {
         const field = calm && does && !writes.hidden;
-        const text = [...(letters ? [] : [theirs && `You: ${theirs}`, its]), trouble, field ? '' : does].filter(Boolean).join('\n');
+        const text = [...(letters ? [] : [theirs && `You: ${theirs}`, its]), sings && 'Tap the face and the song fades.', trouble, field ? '' : does].filter(Boolean).join('\n');
         if (words.textContent !== text) words.textContent = text;
         const hint = field ? does : mouth.hidden || letters ? 'Write…' : 'Or write…';
         if (writes.placeholder !== hint) writes.placeholder = hint;
     };
     const tells = (text) => {
+        fades();
         const went = responder.tells(text);
         // It may be their word.
         [theirs, its, trouble] = [responder.lock().is === 1 ? '…' : text, '', went ? '' : 'The connection is gone, so I did not get it.'];
@@ -686,7 +695,7 @@ if (responder) {
         mouth.textContent = on ? 'Stop' : 'Talk';
         talk.classList.toggle('on', on);
         show();
-    }, tells, () => says.busy(), () => (responder.listensItself() ? responder : null));
+    }, tells, () => says.busy() && !says.fading(), () => (responder.listensItself() ? responder : null), { plays: says.plays, fades });
     understood = (what) => {
         if (!on) return;
         if (typeof what === 'string') {
@@ -731,6 +740,10 @@ if (responder) {
         writes.hidden = !responder.listens() && document.activeElement !== writes;
         talk.hidden = mouth.hidden && writes.hidden;
         menu.classList.toggle('shared', Boolean(responder.shared()));
+        if (sings !== says.sings()) {
+            sings = !sings;
+            show();
+        }
     }, 200);
 }
 

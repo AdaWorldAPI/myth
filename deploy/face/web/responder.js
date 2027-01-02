@@ -43,6 +43,9 @@
 // again (0), or that the person writes and there is no camera (2), which comes again every few seconds. That is something else than an empty message: then the camera looks and sees nobody. 17, 1 and two zeros say that
 // the person's face was learned anew here: how far it usually goes has to be found out again, and nothing else is forgotten.
 //
+// Four bytes, 18 and three zeros, say that the person ended a song before its time, and it fades. Only after a sound that says it is
+// a song.
+//
 // What is stored of a person may be locked with a word of theirs. Then a responder says so as 15, how it is (0 there is no
 // word, 1 locked, 2 open, 3 that word was not taken), how many tries are left and for how many tens of minutes none is
 // taken. Until the word came it treats them as a stranger. A JSON object with a ticket says that it was right; the
@@ -369,6 +372,8 @@ export function meet(address, says, news = () => {}, answered = () => {}, sounds
             socket.send(message);
             return true;
         },
+        /// The person ended the song that is heard, and it fades.
+        ended() { if (ready()) tell(18, false); },
         /// Nothing follows for now.
         quiet() {
             if (hearing && ready()) tell(12, false);
